@@ -1,6 +1,7 @@
 import type { AstIndex, AstNode } from '../emit/ast';
 import { getChild, getChildren, indexProgram, isNode } from '../emit/ast';
 import type { Binding, OwnershipResult, Range, Reference, ScopeResult } from '../ir';
+import { PURE_FUNCTIONS, PURE_MEMBERS, READ_METHODS } from '../ownership/methods';
 import type { ParseResult } from '../parse';
 import { PRESETS } from '../parse/presets';
 
@@ -60,6 +61,33 @@ export const STABLE_GLOBALS = new Set([
 
 // Member names that read hidden state: `Math.random()`, `Date.now()`, `ref.current`.
 export const IMPURE_MEMBERS = new Set(['random', 'now', 'current']);
+
+/**
+ * True when a reference to a global reads a value that never changes between renders: a
+ * name in `STABLE_GLOBALS`, or `Date` as the class of `new Date(x)` with an argument, which
+ * reads no clock. `Date()`, `new Date()` and `new Date(...xs)` read the clock.
+ */
+export function isStableGlobal(ctx: Pick<Context, 'index'>, reference: Reference): boolean {
+  const node: unknown = reference.node;
+  const name = isNode(node) ? getName(node) : undefined;
+  if (name === undefined) {
+    return false;
+  }
+  if (STABLE_GLOBALS.has(name)) {
+    return true;
+  }
+  if (name !== 'Date' || !isNode(node)) {
+    return false;
+  }
+  const parent = ctx.index.parents.get(node);
+  const args = parent ? getChildren(parent, 'arguments') : [];
+  return (
+    parent?.type === 'NewExpression' &&
+    getChild(parent, 'callee') === node &&
+    args.length > 0 &&
+    args[0].type !== 'SpreadElement'
+  );
+}
 
 const HOOK_TYPES = new Map<string, string>();
 for (const preset of [PRESETS.react, PRESETS.preact]) {
@@ -344,9 +372,12 @@ function isMemberWriteTarget(ctx: Context, node: AstNode): boolean {
     case 'UnaryExpression':
       return parent.operator === 'delete';
     case 'CallExpression': {
-      // `x.push(v)` changes `x`, `x.list.push(v)` changes a member of it.
+      // `x.push(v)` changes `x`, `x.list.push(v)` and `Object.assign(x.o, v)` change a member.
       const name = getMemberName(target);
-      return getChild(parent, 'callee') === target && name !== undefined && MUTATORS.has(name);
+      if (getChild(parent, 'callee') !== target) {
+        return isObjectWriteCall(ctx, parent, target);
+      }
+      return name !== undefined && MUTATORS.has(name);
     }
     default:
       return false;
@@ -359,22 +390,200 @@ function isMemberWriteTarget(ctx: Context, node: AstNode): boolean {
  * of the module runs once, at load, so it leaves the binding stable.
  * This is the one identity rule for module bindings; render purity and stable inputs use it.
  */
-export function isChangingBinding(ctx: Context, binding: Binding): boolean {
+export function isChangingBinding(
+  ctx: Context,
+  binding: Binding,
+  visited: Set<number> = new Set([binding.id]),
+): boolean {
   for (const reference of binding.references) {
     if (reference.write) {
       return true;
     }
     const node: unknown = reference.node;
-    if (!isNode(node) || !isMemberWriteTarget(ctx, node)) {
+    if (!isNode(node)) {
       continue;
     }
-    for (let up = ctx.index.parents.get(node); up; up = ctx.index.parents.get(up)) {
-      if (FUNCTION_TYPES.has(up.type)) {
+    if (isMemberWriteTarget(ctx, node)) {
+      if (isInFunction(ctx, node)) {
         return true;
       }
+      continue;
+    }
+    // A value that escapes, such as `const a = X` or `f(X)`, may be written through
+    // the copy. Imports are assumed pure, so their uses are not followed.
+    if (binding.kind !== 'import' && isEscapingUse(ctx, node, visited)) {
+      return true;
     }
   }
   return false;
+}
+
+function isInFunction(ctx: Context, node: AstNode): boolean {
+  for (let up = ctx.index.parents.get(node); up; up = ctx.index.parents.get(up)) {
+    if (FUNCTION_TYPES.has(up.type)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** True when `node` is a statement of the module body, which runs once at load. */
+function isTopLevelStatement(ctx: Context, node: AstNode): boolean {
+  return ctx.index.parents.get(node)?.type === 'Program';
+}
+
+/** The binding a name reference resolves to, if any. */
+function findBindingAt(ctx: Context, node: AstNode): Binding | undefined {
+  for (const binding of ctx.scope.bindings) {
+    for (const reference of binding.references) {
+      if (reference.range.start === node.start && reference.range.end === node.end) {
+        return binding;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** True for a call of a global function or method that only reads its arguments. */
+function isPureGlobalCall(ctx: Context, call: AstNode): boolean {
+  const callee = getChild(call, 'callee');
+  let root = callee;
+  if (root?.type === 'MemberExpression') {
+    root = getChild(root, 'object');
+  }
+  if (root?.type !== 'Identifier' || typeof root.name !== 'string') {
+    return false;
+  }
+  let isGlobal = false;
+  for (const reference of ctx.globals) {
+    isGlobal ||= reference.range.start === root.start;
+  }
+  if (!isGlobal) {
+    return false;
+  }
+  if (callee === root) {
+    return PURE_FUNCTIONS.has(root.name);
+  }
+  const members = PURE_MEMBERS.get(root.name);
+  const name = callee ? getMemberName(callee) : undefined;
+  return members === null || (members !== undefined && name !== undefined && members.has(name));
+}
+
+/**
+ * True when handing `node` as an argument to `call` may let the callee change it: the
+ * callee is not an import, not a known pure global, and not a same-module function whose
+ * parameter stays unchanged by the same rules.
+ */
+function isEscapingArgument(
+  ctx: Context,
+  call: AstNode,
+  node: AstNode,
+  visited: Set<number>,
+): boolean {
+  if (isPureGlobalCall(ctx, call)) {
+    return false;
+  }
+  const callee = getChild(call, 'callee');
+  const target = callee?.type === 'Identifier' ? findBindingAt(ctx, callee) : undefined;
+  if (target?.kind === 'import') {
+    return false;
+  }
+  const fn = target && !isChangingTarget(ctx, target) ? findFunctionNode(ctx, target) : undefined;
+  if (!fn || !FUNCTION_TYPES.has(fn.type)) {
+    return true;
+  }
+
+  // The argument binds the parameter at its position. A spread before it, a pattern or a
+  // rest parameter may hand it on unseen.
+  const args = getChildren(call, 'arguments');
+  const index = args.indexOf(node);
+  const params = getChildren(fn, 'params');
+  for (const arg of args.slice(0, index)) {
+    if (arg.type === 'SpreadElement') {
+      return true;
+    }
+  }
+  const param = index < params.length ? params[index] : undefined;
+  if (param?.type !== 'Identifier') {
+    return true;
+  }
+  let paramBinding: Binding | undefined;
+  for (const binding of ctx.scope.bindings) {
+    if (binding.declaration.start === param.start && binding.kind === 'param') {
+      paramBinding = binding;
+    }
+  }
+  if (!paramBinding) {
+    return true;
+  }
+  if (visited.has(paramBinding.id)) {
+    return false;
+  }
+  visited.add(paramBinding.id);
+  return isChangingBinding(ctx, paramBinding, visited);
+}
+
+/** True for a callee binding that something reassigns, so its function is not known. */
+function isChangingTarget(ctx: Context, binding: Binding): boolean {
+  for (const reference of binding.references) {
+    if (reference.write) {
+      return true;
+    }
+  }
+  return ctx.scope.scopes[binding.scope].kind !== 'module';
+}
+
+/**
+ * True when a use of a binding may hand its value to code that changes it later: an
+ * alias, a return, a store into a literal, or an argument of an unknown call. Kept uses
+ * are tags, calls of the binding, read-only uses, member reads whose value is only read,
+ * non-mutating method calls, exports, and a store into a member by a top-level statement.
+ */
+function isEscapingUse(ctx: Context, node: AstNode, visited: Set<number>): boolean {
+  if (node.type === 'JSXIdentifier') {
+    return false;
+  }
+  const parent = ctx.index.parents.get(node);
+  if (!parent) {
+    return true;
+  }
+  switch (parent.type) {
+    case 'ExportSpecifier':
+    case 'ExportDefaultDeclaration':
+      // Other modules are trusted as imports are.
+      return false;
+    case 'MemberExpression': {
+      if (getChild(parent, 'object') !== node) {
+        return true;
+      }
+      // `X.m()` runs with `X` as `this`, so only built-in reading methods are kept.
+      const call = ctx.index.parents.get(parent);
+      if (call?.type === 'CallExpression' && getChild(call, 'callee') === parent) {
+        const name = getMemberName(parent);
+        return name === undefined || !READ_METHODS.has(name);
+      }
+      return !isReadOnlyUse(ctx, parent);
+    }
+    case 'CallExpression':
+    case 'NewExpression':
+      if (getChild(parent, 'callee') === node) {
+        return false;
+      }
+      return isEscapingArgument(ctx, parent, node, visited);
+    case 'AssignmentExpression': {
+      // `Y.m = X;` as a top-level statement stores `X` once, at load.
+      const left = getChild(parent, 'left');
+      const statement = ctx.index.parents.get(parent);
+      return !(
+        getChild(parent, 'right') === node &&
+        left?.type === 'MemberExpression' &&
+        statement?.type === 'ExpressionStatement' &&
+        isTopLevelStatement(ctx, statement)
+      );
+    }
+    default:
+      return !isReadOnlyUse(ctx, node);
+  }
 }
 
 /** True when a reference is the object of a method call: `x.m()`. */
@@ -466,6 +675,115 @@ function isTagBinding(binding: Binding): boolean {
 }
 
 /**
+ * True when a member of `binding` used as a tag, such as `<View.Item />`, may render
+ * changing state. Only references inside `range` count, when it is given. Imports are
+ * assumed pure.
+ */
+function readsImpureMemberTag(
+  ctx: Context,
+  binding: Binding,
+  visited: Set<number>,
+  range?: Range,
+): boolean {
+  if (binding.kind === 'import') {
+    return false;
+  }
+  for (const reference of binding.references) {
+    if (range && !isInside(reference.range, range)) {
+      continue;
+    }
+    const node: unknown = reference.node;
+    const parent = isNode(node) ? ctx.index.parents.get(node) : undefined;
+    if (parent?.type !== 'JSXMemberExpression' || getChild(parent, 'object') !== node) {
+      continue;
+    }
+    // `<X.m.n />` reads a member of a member, which is not followed.
+    const property = getChild(parent, 'property');
+    const name = property ? getName(property) : undefined;
+    if (ctx.index.parents.get(parent)?.type === 'JSXMemberExpression' || name === undefined) {
+      return true;
+    }
+    if (isImpureMember(ctx, binding, name, visited)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when the member `name` of a module binding may render changing state as a tag.
+ * The member resolves through its one write `X.name = C` outside any function, and `C`
+ * goes through the same purity walk. `Object.assign(X, ...)` may set any member, so it
+ * leaves the member unknown. A member nobody writes belongs to the library only on the
+ * result of an imported call, such as `Ctx.Provider`.
+ */
+function isImpureMember(
+  ctx: Context,
+  binding: Binding,
+  name: string,
+  visited: Set<number>,
+): boolean {
+  // Collect the values written to the member.
+  const values: AstNode[] = [];
+  for (const reference of binding.references) {
+    const node: unknown = reference.node;
+    const parent = isNode(node) ? ctx.index.parents.get(node) : undefined;
+    if (!isNode(node) || !parent) {
+      continue;
+    }
+    if (parent.type === 'CallExpression' && isObjectWriteCall(ctx, parent, node)) {
+      return true;
+    }
+    if (
+      parent.type !== 'MemberExpression' ||
+      getChild(parent, 'object') !== node ||
+      getMemberName(parent) !== name
+    ) {
+      continue;
+    }
+    const assignment = ctx.index.parents.get(parent);
+    const value = assignment ? getChild(assignment, 'right') : undefined;
+    if (assignment?.type === 'AssignmentExpression' && getChild(assignment, 'left') === parent) {
+      if (!value) {
+        return true;
+      }
+      values.push(value);
+    }
+  }
+  if (values.length === 0) {
+    return !isImportCallResult(ctx, binding);
+  }
+  if (values.length > 1) {
+    return true;
+  }
+
+  // The one value: an inline function, or a name that resolves to a component.
+  const value = values[0];
+  if (FUNCTIONS.has(value.type)) {
+    return readsChangingState(ctx, value, visited, true);
+  }
+  const target = value.type === 'Identifier' ? findBindingAt(ctx, value) : undefined;
+  if (!target) {
+    return true;
+  }
+  if (target.kind === 'import') {
+    return false;
+  }
+  if (isChangingBinding(ctx, target) || readsImpureMemberTag(ctx, target, visited)) {
+    return true;
+  }
+  const fn = findFunctionNode(ctx, target);
+  if (!fn) {
+    return !isImportCallResult(ctx, target);
+  }
+  if (visited.has(target.id)) {
+    return false;
+  }
+  visited.add(target.id);
+  return readsChangingState(ctx, fn, visited, true);
+}
+
+/**
  * True when a render calls a function it got from its props during render: `fn()` on a
  * parameter, or `props.fn()` on a plain first parameter. Closures that render does not run,
  * such as event handlers, are skipped.
@@ -535,12 +853,8 @@ function readsChangingState(
 
   // A global that can change, or a member that reads hidden state, makes the function impure.
   for (const reference of ctx.globals) {
-    if (isInside(reference.range, range)) {
-      const node: unknown = reference.node;
-      const name = isNode(node) ? getName(node) : undefined;
-      if (name === undefined || !STABLE_GLOBALS.has(name)) {
-        return true;
-      }
+    if (isInside(reference.range, range) && !isStableGlobal(ctx, reference)) {
+      return true;
     }
   }
   const readsHiddenMember = !walkNodes(fn, (node) => {
@@ -578,6 +892,9 @@ function readsChangingState(
     if (!isModule || binding.kind === 'import') {
       continue;
     }
+    if (readsImpureMemberTag(ctx, binding, visited, range)) {
+      return true;
+    }
     if (isReceiver && hasOwnMethods(ctx, binding)) {
       return true;
     }
@@ -609,6 +926,10 @@ export function isStableOuter(ctx: Context, binding: Binding): boolean {
   if (isChangingBinding(ctx, binding)) {
     return false;
   }
+  // A member used as a tag, such as `<View.Item />`, renders whatever the member holds.
+  if (readsImpureMemberTag(ctx, binding, new Set([binding.id]))) {
+    return false;
+  }
   // Imported functions are assumed pure. A same-module function or class must not read
   // changing state, and a method this module wrote may read anything.
   if (binding.kind === 'import') {
@@ -633,21 +954,46 @@ export function isStableOuter(ctx: Context, binding: Binding): boolean {
 
 /**
  * True for `const View = memo(...)` or `forwardRef(...)` when the wrapper is an import and
- * `View` is only ever read as a whole, such as a JSX tag. Its identity is fixed at module load.
+ * `View` keeps its members from module load on. Its identity is fixed at load.
  */
 function isComponentWrapper(ctx: Context, binding: Binding, init: AstNode): boolean {
   if (binding.kind !== 'const' || !isWrapperCall(ctx, init)) {
     return false;
   }
-  // A property write such as `View.defaultProps = ...` would change what an element reads.
+  // A member is either written once by an unconditional top-level statement, such as
+  // `View.displayName = 'View';`, or only read. Any other member use may change what an
+  // element of `View` renders.
   for (const reference of binding.references) {
     const node: unknown = reference.node;
-    const parent = isNode(node) ? ctx.index.parents.get(node) : undefined;
-    if (reference.write || parent?.type === 'MemberExpression') {
+    if (reference.write || !isNode(node)) {
+      return false;
+    }
+    const parent = ctx.index.parents.get(node);
+    if (parent?.type !== 'MemberExpression' || getChild(parent, 'object') !== node) {
+      continue;
+    }
+    if (!isTopLevelMemberWrite(ctx, parent) && !isReadOnlyUse(ctx, node)) {
       return false;
     }
   }
   return true;
+}
+
+/** True for `X.p = v;` as a statement of the module body, which runs once at load. */
+function isTopLevelMemberWrite(ctx: Context, member: AstNode): boolean {
+  const assignment = ctx.index.parents.get(member);
+  if (
+    assignment?.type !== 'AssignmentExpression' ||
+    assignment.operator !== '=' ||
+    getChild(assignment, 'left') !== member
+  ) {
+    return false;
+  }
+  const statement = ctx.index.parents.get(assignment);
+  return (
+    statement?.type === 'ExpressionStatement' &&
+    ctx.index.parents.get(statement)?.type === 'Program'
+  );
 }
 
 /**

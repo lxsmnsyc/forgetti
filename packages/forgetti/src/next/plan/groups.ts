@@ -15,7 +15,6 @@ import type { Context, UnitRef } from './baseline';
 import {
   HOOK_NAME,
   IMPURE_MEMBERS,
-  STABLE_GLOBALS,
   createContext,
   createLocal,
   findDeferred,
@@ -30,6 +29,7 @@ import {
   isPureSyntax,
   isReadOnlyUse,
   isResultReadOnly,
+  isStableGlobal,
   isStableOuter,
   isUnitLocal,
   pushChildren,
@@ -165,6 +165,56 @@ function findSubElements(node: AstNode, isCallSite: (call: AstNode) => boolean):
   return found;
 }
 
+const PROP_LITERALS = new Set([
+  'ObjectExpression',
+  'ArrayExpression',
+  'ArrowFunctionExpression',
+  'FunctionExpression',
+]);
+
+/** True for `<Name>` and `<a.B>`: an element whose type is a component, not a host tag. */
+function isComponentTag(node: AstNode): boolean {
+  const opening = node.type === 'JSXElement' ? getChild(node, 'openingElement') : undefined;
+  const name = opening && getChild(opening, 'name');
+  if (name?.type === 'JSXMemberExpression') {
+    return true;
+  }
+  return (
+    name?.type === 'JSXIdentifier' && typeof name.name === 'string' && /^[A-Z]/.test(name.name)
+  );
+}
+
+/**
+ * The object, array and function literals written straight into an attribute or a child of
+ * a component element. A host element gets none: React does not compare a host prop's
+ * identity, so keeping it saves nothing.
+ */
+function findPropLiterals(node: AstNode): AstNode[] {
+  const found: AstNode[] = [];
+  if (!isComponentTag(node)) {
+    return found;
+  }
+  const items: (AstNode | undefined)[] = [];
+  const opening = getChild(node, 'openingElement');
+  for (const attribute of opening ? getChildren(opening, 'attributes') : []) {
+    if (attribute.type === 'JSXAttribute') {
+      items.push(getChild(attribute, 'value'));
+    }
+  }
+  items.push(...getChildren(node, 'children'));
+  for (const item of items) {
+    const direct = unwrap(item);
+    const inner =
+      direct?.type === 'JSXExpressionContainer'
+        ? unwrap(getChild(direct, 'expression'))
+        : undefined;
+    if (inner && PROP_LITERALS.has(inner.type)) {
+      found.push(inner);
+    }
+  }
+  return found;
+}
+
 const COLLAPSING = new Set([
   'TemplateLiteral',
   'BinaryExpression',
@@ -266,13 +316,8 @@ function scanRange(root: AstNode, range: Range, visit: (node: AstNode) => boolea
 
 export function isGlobalStable(ctx: Context, range: Range): boolean {
   for (const reference of ctx.globals) {
-    if (isInside(reference.range, range)) {
-      const node: unknown = reference.node;
-      const name =
-        typeof node === 'object' && node !== null && 'name' in node ? node.name : undefined;
-      if (typeof name !== 'string' || !STABLE_GLOBALS.has(name)) {
-        return false;
-      }
+    if (isInside(reference.range, range) && !isStableGlobal(ctx, reference)) {
+      return false;
     }
   }
   return true;
@@ -477,6 +522,13 @@ export class GroupPlanner {
     const subs: Piece[] = [];
     for (const sub of findSubElements(node, (call) => this.isGroupMap(call))) {
       subs.push(this.createPiece(sub));
+    }
+    // A fresh literal a component receives keeps its identity while its own inputs stay
+    // the same, even when the element is built again for another prop.
+    for (const literal of findPropLiterals(node)) {
+      const literalRange = getRange(literal);
+      const flat = this.isCacheable(literal) ? this.collectDeps(literalRange, []) : undefined;
+      subs.push({ node: literal, range: literalRange, flat, subs: [] });
     }
     const range = getRange(node);
     const deps = this.isCacheable(node) ? this.collectDeps(range, []) : undefined;

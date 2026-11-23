@@ -1,12 +1,13 @@
 ---
 id: family-1
 title: Planner family 1, component identity (rules A, B, C)
-status: active
+status: done
 priority: must
 type: feature
 milestone: planner
 size: M
 added: 2026-11-23
+spent: 630000
 verify: pnpm --filter forgetti test && pnpm --filter compare mutate
 owns:
   - packages/forgetti/src/next/**
