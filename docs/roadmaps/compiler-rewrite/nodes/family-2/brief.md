@@ -1,7 +1,7 @@
 ---
 id: family-2
 title: Planner family 2, fresh default parameters (rule D)
-status: todo
+status: active
 priority: must
 type: feature
 milestone: planner
