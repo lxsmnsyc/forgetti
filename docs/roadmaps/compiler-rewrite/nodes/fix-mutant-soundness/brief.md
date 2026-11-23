@@ -1,7 +1,7 @@
 ---
 id: fix-mutant-soundness
 title: Fix the soundness holes found by the mutation check
-status: todo
+status: active
 priority: must
 type: fix
 milestone: planner
@@ -24,7 +24,7 @@ depends_on:
 `pnpm --filter compare mutate` passes on next: 0 failing mutants on React and Preact. The failures are listed by cause in `nodes/mutation-check/outcome.md`:
 
 - A: a call result changed after the call is still cached (`keep` returns the previous array, and the change lands in it).
-- B: a `filter` callback that changes its element is treated as pure.
+- B: none left (the only case filters a prop, which is out of contract).
 - C: a method call on a module object inside `.map` is treated as pure.
 - D: a same-module child whose render is impure (reads a changing global, `Date.now()`, `ref.current`, writes its own `displayName`, or calls a closure from props) is skipped, because its element is cached or its props compare equal. debate-2 O8: a same-module child used as a tag needs a pure render body to be cached as an element; `memo` children stay exempt.
 
