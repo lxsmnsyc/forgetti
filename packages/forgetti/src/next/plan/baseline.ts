@@ -90,6 +90,17 @@ export interface Context {
   perIteration?: Set<number>;
 }
 
+/**
+ * True when the unit declares the binding. The name of a function declaration sits inside
+ * the unit's range but belongs to the module.
+ */
+export function isUnitLocal(ctx: Context, binding: Binding): boolean {
+  return (
+    isInside(binding.declaration, ctx.unitRange) &&
+    ctx.scope.scopes[binding.scope].kind !== 'module'
+  );
+}
+
 export function getRange(node: AstNode): Range {
   return { start: node.start, end: node.end };
 }
@@ -244,13 +255,18 @@ const PLAIN_INITIALIZERS = new Set([
   'ClassExpression',
 ]);
 
-/** The function a module-level binding holds: a declaration, or a `const` function or arrow. */
+/**
+ * The code a module-level binding runs when it is called or rendered: a function
+ * declaration, a `const` function or arrow, a class (its methods, `render` included), or
+ * the call `forwardRef(fn)`.
+ */
 function findFunctionNode(ctx: Context, binding: Binding): AstNode | undefined {
-  if (binding.kind === 'function') {
+  if (binding.kind === 'function' || binding.kind === 'class') {
+    const type = binding.kind === 'function' ? 'FunctionDeclaration' : 'ClassDeclaration';
     let node: AstNode | undefined;
     walkNodes(ctx.index.root, (item) => {
       const id = getChild(item, 'id');
-      if (item.type === 'FunctionDeclaration' && id && id.start === binding.declaration.start) {
+      if (item.type === type && id && id.start === binding.declaration.start) {
         node = item;
         return false;
       }
@@ -259,13 +275,262 @@ function findFunctionNode(ctx: Context, binding: Binding): AstNode | undefined {
     return node;
   }
   const init = findInitializer(ctx, binding);
-  return init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression'
+  if (
+    init?.type === 'ArrowFunctionExpression' ||
+    init?.type === 'FunctionExpression' ||
+    init?.type === 'ClassExpression'
+  ) {
+    return init;
+  }
+  // `forwardRef(fn)` renders `fn` on every render of its element. `memo` is not followed:
+  // a skipped `memo` body is the user's choice.
+  return init?.type === 'CallExpression' && getWrapperName(ctx, init) === 'forwardRef'
     ? init
     : undefined;
 }
 
-/** True when the function reads a binding assigned anywhere, directly or through a same-module function. */
-function readsChangingState(ctx: Context, fn: AstNode, visited: Set<number>): boolean {
+const FUNCTION_TYPES = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+]);
+
+// `Object` functions that change the members of their first argument.
+const OBJECT_WRITERS = new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']);
+
+/** True for `Object.assign(target, ...)` and the like, on the global `Object`. */
+function isObjectWriteCall(ctx: Context, call: AstNode, target: AstNode): boolean {
+  const callee = getChild(call, 'callee');
+  const args = getChildren(call, 'arguments');
+  if (callee?.type !== 'MemberExpression' || args.length === 0 || args[0] !== target) {
+    return false;
+  }
+  const object = getChild(callee, 'object');
+  const name = getMemberName(callee);
+  if (object?.type !== 'Identifier' || object.name !== 'Object' || name === undefined) {
+    return false;
+  }
+  // A local named `Object` is not the global.
+  for (const reference of ctx.globals) {
+    if (reference.range.start === object.start) {
+      return OBJECT_WRITERS.has(name);
+    }
+  }
+  return false;
+}
+
+/**
+ * True when `node`, a reference to a binding, is the object that a member write changes:
+ * `x.a = v`, `x.a.b++`, `delete x.a`, `x.list.push(v)`, `Object.assign(x, v)`.
+ */
+function isMemberWriteTarget(ctx: Context, node: AstNode): boolean {
+  let target = node;
+  let parent = ctx.index.parents.get(target);
+  if (parent?.type === 'CallExpression') {
+    return isObjectWriteCall(ctx, parent, target);
+  }
+  if (parent?.type !== 'MemberExpression' || getChild(parent, 'object') !== target) {
+    return false;
+  }
+  while (parent?.type === 'MemberExpression' && getChild(parent, 'object') === target) {
+    target = parent;
+    parent = ctx.index.parents.get(target);
+  }
+  switch (parent?.type) {
+    case 'AssignmentExpression':
+      return getChild(parent, 'left') === target;
+    case 'UpdateExpression':
+      return true;
+    case 'UnaryExpression':
+      return parent.operator === 'delete';
+    case 'CallExpression': {
+      // `x.push(v)` changes `x`, `x.list.push(v)` changes a member of it.
+      const name = getMemberName(target);
+      return getChild(parent, 'callee') === target && name !== undefined && MUTATORS.has(name);
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * True when a module binding can hold another value or another member after load: some code
+ * assigns it, or a function body writes one of its members. A member write at the top level
+ * of the module runs once, at load, so it leaves the binding stable.
+ * This is the one identity rule for module bindings; render purity and stable inputs use it.
+ */
+export function isChangingBinding(ctx: Context, binding: Binding): boolean {
+  for (const reference of binding.references) {
+    if (reference.write) {
+      return true;
+    }
+    const node: unknown = reference.node;
+    if (!isNode(node) || !isMemberWriteTarget(ctx, node)) {
+      continue;
+    }
+    for (let up = ctx.index.parents.get(node); up; up = ctx.index.parents.get(up)) {
+      if (FUNCTION_TYPES.has(up.type)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** True when a reference is the object of a method call: `x.m()`. */
+function isMethodReceiver(ctx: Context, reference: Reference): boolean {
+  const node: unknown = reference.node;
+  const parent = isNode(node) ? ctx.index.parents.get(node) : undefined;
+  if (parent?.type !== 'MemberExpression' || getChild(parent, 'object') !== node) {
+    return false;
+  }
+  const call = ctx.index.parents.get(parent);
+  return call?.type === 'CallExpression' && getChild(call, 'callee') === parent;
+}
+
+// Initializers whose methods are the built-in ones of arrays and strings.
+const BUILT_IN_RECEIVERS = new Set(['ArrayExpression', 'Literal', 'TemplateLiteral']);
+
+/**
+ * True when a module binding holds methods this module or a call made: a class (its static
+ * methods), a function with members set on it (`o.read = () => g`), an object literal, a
+ * `new` value or a call result. Such a method may read anything, so calling it is impure.
+ * Imports are assumed pure, and array and string literals have only built-in methods.
+ */
+function hasOwnMethods(ctx: Context, binding: Binding): boolean {
+  if (binding.kind === 'class') {
+    return true;
+  }
+  const fn = findFunctionNode(ctx, binding);
+  if (fn?.type === 'ClassExpression') {
+    return true;
+  }
+  if (fn) {
+    for (const reference of binding.references) {
+      const node: unknown = reference.node;
+      if (isNode(node) && isMemberWriteTarget(ctx, node)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (binding.kind !== 'const' && binding.kind !== 'let' && binding.kind !== 'var') {
+    return false;
+  }
+  const init = findInitializer(ctx, binding);
+  return init === undefined || !BUILT_IN_RECEIVERS.has(init.type);
+}
+
+/** True when some code calls a method on the binding: `x.m()`. */
+function isMethodCalled(ctx: Context, binding: Binding): boolean {
+  for (const reference of binding.references) {
+    if (isMethodReceiver(ctx, reference)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True for a binding made by a call to an imported function: `memo(...)`,
+ * `createContext()`, `styled.div(...)`. Imports are assumed pure, as their results are,
+ * and `memo` skipping is the user's choice.
+ */
+function isImportCallResult(ctx: Context, binding: Binding): boolean {
+  const init = findInitializer(ctx, binding);
+  let root = init?.type === 'CallExpression' ? getChild(init, 'callee') : undefined;
+  while (root?.type === 'MemberExpression') {
+    root = getChild(root, 'object');
+  }
+  if (root?.type !== 'Identifier') {
+    return false;
+  }
+  for (const item of ctx.scope.bindings) {
+    for (const reference of item.references) {
+      if (reference.range.start === root.start) {
+        return item.kind === 'import';
+      }
+    }
+  }
+  return false;
+}
+
+/** True when a binding is used as a JSX tag, so its function is a component's render. */
+function isTagBinding(binding: Binding): boolean {
+  for (const reference of binding.references) {
+    if (reference.node.type === 'JSXIdentifier') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when a render calls a function it got from its props during render: `fn()` on a
+ * parameter, or `props.fn()` on a plain first parameter. Closures that render does not run,
+ * such as event handlers, are skipped.
+ */
+function callsPropFunction(ctx: Context, fn: AstNode): boolean {
+  // A `forwardRef(render)` call: look at the render function.
+  let render: AstNode | undefined = fn;
+  if (fn.type === 'CallExpression') {
+    const args = getChildren(fn, 'arguments');
+    render = args.length > 0 && FUNCTIONS.has(args[0].type) ? args[0] : undefined;
+  }
+  if (!render) {
+    return false;
+  }
+  const params = getChildren(render, 'params');
+  const body = getChild(render, 'body');
+  if (params.length === 0 || !body) {
+    return false;
+  }
+  const props = params[0].type === 'Identifier' ? params[0] : undefined;
+
+  return !walkEager(body, (node, deferred) => {
+    if (deferred || node.type !== 'CallExpression') {
+      return true;
+    }
+    // `fn()` where `fn` is declared in the parameter list.
+    let callee = getChild(node, 'callee');
+    if (callee?.type === 'MemberExpression' && props) {
+      const object = getChild(callee, 'object');
+      callee = object?.type === 'Identifier' && object.name === props.name ? object : undefined;
+    }
+    if (callee?.type !== 'Identifier') {
+      return true;
+    }
+    for (const binding of ctx.scope.bindings) {
+      for (const reference of binding.references) {
+        if (reference.range.start !== callee.start) {
+          continue;
+        }
+        for (const param of params) {
+          if (isInside(binding.declaration, getRange(param))) {
+            return false;
+          }
+        }
+        return true;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * True when the function can return another result for the same arguments: it reads a
+ * changing global, hidden state (`Date.now()`, `ref.current`), a module binding that can
+ * change, calls a method of a module object, or reaches such a read through a same-module
+ * function or component. With `isRender` set, the function is a component's render, and
+ * calling a function from its props counts too: its element would be skipped while the
+ * function's result changes.
+ */
+function readsChangingState(
+  ctx: Context,
+  fn: AstNode,
+  visited: Set<number>,
+  isRender = false,
+): boolean {
   const range = getRange(fn);
 
   // A global that can change, or a member that reads hidden state, makes the function impure.
@@ -285,33 +550,48 @@ function readsChangingState(ctx: Context, fn: AstNode, visited: Set<number>): bo
     const name = getMemberName(node);
     return name === undefined || !IMPURE_MEMBERS.has(name);
   });
-  if (readsHiddenMember) {
+  if (readsHiddenMember || (isRender && callsPropFunction(ctx, fn))) {
     return true;
   }
   for (const binding of ctx.scope.bindings) {
-    if (isInside(binding.declaration, range)) {
+    const isModule = ctx.scope.scopes[binding.scope].kind === 'module';
+    // A function declaration's own name sits inside it, and it is still a module binding.
+    if (isInside(binding.declaration, range) && !isModule) {
       continue;
     }
     let isRead = false;
+    let isReceiver = false;
+    let isTag = false;
     for (const reference of binding.references) {
       if (isInside(reference.range, range)) {
         isRead = true;
-        break;
+        isReceiver ||= isMethodReceiver(ctx, reference);
+        isTag ||= reference.node.type === 'JSXIdentifier';
       }
     }
     if (!isRead) {
       continue;
     }
-    for (const reference of binding.references) {
-      if (reference.write) {
-        return true;
-      }
+    if (isChangingBinding(ctx, binding)) {
+      return true;
     }
-    // Follow calls into other functions of the module.
-    if (!visited.has(binding.id) && ctx.scope.scopes[binding.scope].kind === 'module') {
+    if (!isModule || binding.kind === 'import') {
+      continue;
+    }
+    if (isReceiver && hasOwnMethods(ctx, binding)) {
+      return true;
+    }
+    // A same-module tag whose render cannot be found, such as `<UI.Item />` or the result
+    // of a same-module HOC, may render anything. Results of imported calls (`memo`,
+    // `createContext`) are exempt.
+    const next = findFunctionNode(ctx, binding);
+    if (isTag && !next && !isImportCallResult(ctx, binding)) {
+      return true;
+    }
+    // Follow calls into other functions and components of the module.
+    if (next && !visited.has(binding.id)) {
       visited.add(binding.id);
-      const next = findFunctionNode(ctx, binding);
-      if (next && readsChangingState(ctx, next, visited)) {
+      if (readsChangingState(ctx, next, visited, isTagBinding(binding))) {
         return true;
       }
     }
@@ -324,19 +604,25 @@ export function isStableOuter(ctx: Context, binding: Binding): boolean {
   if (ctx.scope.scopes[binding.scope].kind !== 'module') {
     return false;
   }
-  // A module `let` that any code assigns keeps no single value.
-  for (const reference of binding.references) {
-    if (reference.write) {
-      return false;
-    }
+  // A module `let` that any code assigns, or a binding whose members a function changes,
+  // keeps no single value.
+  if (isChangingBinding(ctx, binding)) {
+    return false;
   }
-  // Imported functions are assumed pure. A same-module function must not read changing state.
-  if (binding.kind === 'import' || binding.kind === 'class') {
+  // Imported functions are assumed pure. A same-module function or class must not read
+  // changing state, and a method this module wrote may read anything.
+  if (binding.kind === 'import') {
     return true;
   }
+  if (isMethodCalled(ctx, binding) && hasOwnMethods(ctx, binding)) {
+    return false;
+  }
   const fn = findFunctionNode(ctx, binding);
+  if (fn?.type === 'CallExpression') {
+    return isComponentWrapper(ctx, binding, fn);
+  }
   if (fn) {
-    return !readsChangingState(ctx, fn, new Set([binding.id]));
+    return !readsChangingState(ctx, fn, new Set([binding.id]), isTagBinding(binding));
   }
   const init = findInitializer(ctx, binding);
   if (init?.type === 'CallExpression') {
@@ -370,6 +656,21 @@ function isComponentWrapper(ctx: Context, binding: Binding, init: AstNode): bool
  * `fn` must read no state that changes.
  */
 function isWrapperCall(ctx: Context, call: AstNode): boolean {
+  const name = getWrapperName(ctx, call);
+  if (name === 'memo') {
+    return true;
+  }
+  const fn = getChildren(call, 'arguments')[0];
+  return (
+    name === 'forwardRef' && FUNCTIONS.has(fn.type) && !readsChangingState(ctx, fn, new Set(), true)
+  );
+}
+
+/**
+ * `memo` or `forwardRef` when `call` is one of them with one argument, imported from `react`
+ * or `preact`. Undefined for any other call.
+ */
+function getWrapperName(ctx: Context, call: AstNode): string | undefined {
   const callee = getChild(call, 'callee');
   let root = callee;
   while (root?.type === 'MemberExpression') {
@@ -385,7 +686,7 @@ function isWrapperCall(ctx: Context, call: AstNode): boolean {
     }
   }
   if (!imported || !COMPONENT_SOURCES.test(imported.source)) {
-    return false;
+    return undefined;
   }
   // `memo(x)` and `memo as m` name the export. `React.memo(x)` reads it from a default or
   // namespace import. The local alias says nothing.
@@ -393,13 +694,10 @@ function isWrapperCall(ctx: Context, call: AstNode): boolean {
   const name = isNamed ? imported.name : getCalleeName(call);
   const isRight = isNamed || imported.name === 'default' || imported.name === '*';
   const args = getChildren(call, 'arguments');
-  if (!isRight || !COMPONENT_WRAPPERS.has(name ?? '') || args.length !== 1) {
-    return false;
+  if (!isRight || name === undefined || !COMPONENT_WRAPPERS.has(name) || args.length !== 1) {
+    return undefined;
   }
-  if (name === 'memo') {
-    return true;
-  }
-  return FUNCTIONS.has(args[0].type) && !readsChangingState(ctx, args[0], new Set());
+  return name;
 }
 
 /**
@@ -445,7 +743,7 @@ export function isPlainInput(
   if (ctx.perIteration?.has(binding.id)) {
     return binding.declaration.end <= statementStart;
   }
-  if (!isInside(binding.declaration, ctx.unitRange)) {
+  if (!isUnitLocal(ctx, binding)) {
     for (const reference of binding.references) {
       if (reference.write) {
         return false;
@@ -520,6 +818,115 @@ export function isResultReadOnly(ctx: Context, binding: Binding): boolean {
     if (reference.write || !isNode(node) || !isReadOnlyUse(ctx, node)) {
       return false;
     }
+  }
+  return true;
+}
+
+/**
+ * True for `list.push(value)` or `list.unshift(value)` on a local `list` that is itself only
+ * read, filled the same way, or rendered. The value is stored and never changed.
+ */
+function isStoredInList(ctx: Context, call: AstNode, value: AstNode): boolean {
+  const callee = getChild(call, 'callee');
+  const name = callee?.type === 'MemberExpression' ? getMemberName(callee) : undefined;
+  const list = callee ? getChild(callee, 'object') : undefined;
+  if ((name !== 'push' && name !== 'unshift') || list?.type !== 'Identifier') {
+    return false;
+  }
+  if (!getChildren(call, 'arguments').includes(value)) {
+    return false;
+  }
+  for (const binding of ctx.scope.bindings) {
+    let isList = false;
+    for (const reference of binding.references) {
+      isList ||= reference.range.start === list.start;
+    }
+    if (!isList) {
+      continue;
+    }
+    if (!isUnitLocal(ctx, binding)) {
+      return false;
+    }
+    for (const reference of binding.references) {
+      const node: unknown = reference.node;
+      if (reference.write || !isNode(node)) {
+        return false;
+      }
+      const member = ctx.index.parents.get(node);
+      const isFill =
+        member?.type === 'MemberExpression' &&
+        getChild(member, 'object') === node &&
+        (getMemberName(member) === 'push' || getMemberName(member) === 'unshift') &&
+        ctx.index.parents.get(member)?.type === 'CallExpression';
+      if (!isFill && !isReadOnlyUse(ctx, node) && member?.type !== 'ReturnStatement') {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True when a use of an array leaves it as it is: a read, a non-mutating method call such
+ * as `a.join()`, or a return from the unit.
+ */
+function isArrayKeptUse(ctx: Context, node: AstNode): boolean {
+  if (isReadOnlyUse(ctx, node)) {
+    return true;
+  }
+  const parent = ctx.index.parents.get(node);
+  if (parent?.type === 'ReturnStatement') {
+    return true;
+  }
+  if (parent?.type === 'ArrowFunctionExpression') {
+    return getChild(parent, 'body') === node;
+  }
+  if (parent?.type === 'CallExpression') {
+    return isStoredInList(ctx, parent, node);
+  }
+  if (parent?.type !== 'MemberExpression' || getChild(parent, 'object') !== node) {
+    return false;
+  }
+  const name = getMemberName(parent);
+  const call = ctx.index.parents.get(parent);
+  return (
+    name !== undefined &&
+    !MUTATORS.has(name) &&
+    call?.type === 'CallExpression' &&
+    getChild(call, 'callee') === parent
+  );
+}
+
+/**
+ * True when code after `call` may change the array it returns: a member write, a mutating
+ * method, a pass to a call, or any use not known to leave it as it is. A cache that hands
+ * back the previous array would then carry the change into the next render.
+ */
+export function isResultChanged(ctx: Context, call: AstNode): boolean {
+  const parent = ctx.index.parents.get(call);
+  if (parent?.type !== 'VariableDeclarator' || getChild(parent, 'init') !== call) {
+    return !isArrayKeptUse(ctx, call);
+  }
+  const id = getChild(parent, 'id');
+  // Destructuring reads the elements and drops the array.
+  if (id?.type === 'ArrayPattern' || id?.type === 'ObjectPattern') {
+    return false;
+  }
+  if (id?.type !== 'Identifier') {
+    return true;
+  }
+  for (const binding of ctx.scope.bindings) {
+    if (binding.declaration.start !== id.start) {
+      continue;
+    }
+    for (const reference of binding.references) {
+      const node: unknown = reference.node;
+      if (reference.write || !isNode(node) || !isArrayKeptUse(ctx, node)) {
+        return true;
+      }
+    }
+    return false;
   }
   return true;
 }

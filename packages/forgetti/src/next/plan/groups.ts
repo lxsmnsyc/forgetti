@@ -31,6 +31,7 @@ import {
   isReadOnlyUse,
   isResultReadOnly,
   isStableOuter,
+  isUnitLocal,
   pushChildren,
   walkNodes,
 } from './baseline';
@@ -382,7 +383,7 @@ export class GroupPlanner {
     }
     const entry = this.ctx.refs.find((item) => item.reference.range.start === left.start);
     const binding = entry?.binding;
-    const isLocal = binding && isInside(binding.declaration, this.ctx.unitRange);
+    const isLocal = binding && isUnitLocal(this.ctx, binding);
     if (!binding || !isLocal || !isAssignedReadOnly(this.ctx, binding)) {
       return undefined;
     }
@@ -735,7 +736,7 @@ export class GroupPlanner {
 
   private getBindingDeps(binding: Binding): number[] | undefined {
     const ctx = this.ctx;
-    if (!isInside(binding.declaration, ctx.unitRange)) {
+    if (!isUnitLocal(ctx, binding)) {
       return isStableOuter(ctx, binding) ? [] : undefined;
     }
     // A cached value keeps one identity until its inputs change, so it is its own input.
@@ -827,7 +828,7 @@ export class GroupPlanner {
         if (!isPlainInput(ctx, binding, this.at.start, false)) {
           return undefined;
         }
-        if (isInside(binding.declaration, ctx.unitRange) && !ids.includes(binding.id)) {
+        if (isUnitLocal(ctx, binding) && !ids.includes(binding.id)) {
           ids.push(binding.id);
         }
       }
@@ -967,7 +968,7 @@ export class GroupPlanner {
     for (const { reference, binding } of ctx.refs) {
       if (
         isInside(reference.range, range) &&
-        !isInside(binding.declaration, ctx.unitRange) &&
+        !isUnitLocal(ctx, binding) &&
         !isStableOuter(ctx, binding)
       ) {
         return false;

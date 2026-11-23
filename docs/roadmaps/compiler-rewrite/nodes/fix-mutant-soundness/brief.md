@@ -1,12 +1,13 @@
 ---
 id: fix-mutant-soundness
 title: Fix the soundness holes found by the mutation check
-status: active
+status: done
 priority: must
 type: fix
 milestone: planner
 size: M
 added: 2026-11-23
+spent: 520000
 verify: pnpm --filter forgetti test && pnpm --filter compare mutate
 owns:
   - packages/forgetti/src/next/**
