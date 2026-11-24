@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { countRcFunctions } from '../src/compilers.ts';
 import { runGate, sumBaselineWork, type Check } from '../src/gate.ts';
 import {
   getCellKey,
@@ -86,6 +87,25 @@ function getDetail(checks: Check[], name: string): string | undefined {
   return undefined;
 }
 
+describe('countRcFunctions', () => {
+  it('counts one unit per function, however many errors it logged', () => {
+    const at = (line: number) => ({ start: { line, column: 0 } });
+    const result = countRcFunctions([
+      { kind: 'CompileSuccess', fnLoc: at(1) },
+      { kind: 'CompileError', fnLoc: at(5) },
+      { kind: 'CompileError', fnLoc: at(5) },
+      { kind: 'CompileError', fnLoc: at(5) },
+      { kind: 'PipelineError', fnLoc: at(9) },
+      { kind: 'CompileError', fnLoc: null },
+      { kind: 'CompileSkip', fnLoc: at(12) },
+    ]);
+    expect(result).toEqual({
+      compiled: 1,
+      bailouts: ['CompileError', 'PipelineError', 'CompileError'],
+    });
+  });
+});
+
 describe('sumBaselineWork', () => {
   it('replaces a wrong step with the uncompiled count', () => {
     const plain = createCell({ child: [3, 4] });
@@ -95,16 +115,32 @@ describe('sumBaselineWork', () => {
 });
 
 describe('gate', () => {
-  it('passes when every threshold holds, on all sets and on heldout2', () => {
+  it('passes when every threshold holds, on all sets and on heldout3', () => {
+    const results = [
+      createResult('heldout2', 'a', createGoodCells()),
+      createResult('heldout3', 'b', createGoodCells()),
+    ];
+    const checks = runGate(results, ['heldout2', 'heldout3']);
+    expect(getFailed(checks)).toEqual([]);
+    expect(getDetail(checks, 'total work below React Compiler on react (heldout3)')).toBe(
+      'next 2, react-compiler (adjusted) 3',
+    );
+    expect(getDetail(checks, 'total work below React Compiler on react (heldout2)')).toBe(
+      undefined,
+    );
+  });
+
+  it('checks the clean set it is given alone', () => {
     const results = [
       createResult('heldout', 'a', createGoodCells()),
       createResult('heldout2', 'b', createGoodCells()),
     ];
-    const checks = runGate(results, ['heldout', 'heldout2']);
-    expect(getFailed(checks)).toEqual([]);
+    const checks = runGate(results, ['heldout', 'heldout2'], 'heldout2');
     expect(getDetail(checks, 'total work below React Compiler on react (heldout2)')).toBe(
       'next 2, react-compiler (adjusted) 3',
     );
+    // The clean set's file line comes last.
+    expect(checks.at(-1)?.name).toBe('file heldout2/b');
   });
 
   it('judges React Compiler by its adjusted count', () => {
@@ -125,18 +161,18 @@ describe('gate', () => {
     cells['next@preact'] = createCell({ child: [4, 3] });
     const results = [
       createResult('heldout', 'a', createGoodCells()),
-      createResult('heldout2', 'b', cells),
+      createResult('heldout3', 'b', cells),
     ];
-    const failed = getFailed(runGate(results, ['heldout', 'heldout2']));
+    const failed = getFailed(runGate(results, ['heldout', 'heldout3']));
     // On all sets next ties React Compiler (6 and 6) and stays below uncompiled on Preact (9 and 12).
     expect(failed).toEqual([
       'total work below React Compiler on react (all sets)',
       'no file above React Compiler on react (all sets)',
       'no file above uncompiled on preact (all sets)',
-      'total work below React Compiler on react (heldout2)',
-      'no file above React Compiler on react (heldout2)',
-      'total work below uncompiled on preact (heldout2)',
-      'no file above uncompiled on preact (heldout2)',
+      'total work below React Compiler on react (heldout3)',
+      'no file above React Compiler on react (heldout3)',
+      'total work below uncompiled on preact (heldout3)',
+      'no file above uncompiled on preact (heldout3)',
     ]);
   });
 
