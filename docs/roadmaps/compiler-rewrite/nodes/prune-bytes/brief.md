@@ -1,7 +1,7 @@
 ---
 id: prune-bytes
 title: Per-unit byte check in the prune pass
-status: todo
+status: active
 priority: must
 type: feature
 milestone: planner

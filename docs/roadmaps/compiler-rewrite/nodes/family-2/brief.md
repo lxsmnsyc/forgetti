@@ -7,7 +7,7 @@ type: feature
 milestone: planner
 size: S
 added: 2026-11-23
-spent: 740000
+spent: 747311
 verify: pnpm --filter forgetti test && pnpm --filter compare mutate
 owns:
   - packages/forgetti/src/next/**
