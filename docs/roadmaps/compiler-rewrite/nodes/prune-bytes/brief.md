@@ -1,12 +1,13 @@
 ---
 id: prune-bytes
 title: Per-unit byte check in the prune pass
-status: active
+status: done
 priority: must
 type: feature
 milestone: planner
 size: S
 added: 2026-11-23
+spent: 132564
 verify: pnpm --filter forgetti test && pnpm --filter compare mutate
 owns:
   - packages/forgetti/src/next/plan/cost.ts

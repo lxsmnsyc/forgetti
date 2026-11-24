@@ -5,6 +5,43 @@ function run(source: string): string {
   return compile(source, { preset: 'react', filename: 'input.jsx' }).code;
 }
 
+describe('byte check', () => {
+  const names = 'abcdefghijklmnopqrst'.split('');
+  const params = `{${names.join(',')}}`;
+  const paragraphs = names.map((name) => `<p>{${name}}</p>`).join('');
+
+  it('keeps host blocks in a unit under the ratio', () => {
+    const code = run(`export function T({ a, b }) { return <div><p>{a}</p><p>{b}</p></div>; }\n`);
+
+    expect(code).toContain('Object.is($[0], a)');
+  });
+
+  it('drops host-only blocks when the cache code outgrows the source', () => {
+    const code = run(`export function T(${params}) { return <div>${paragraphs}</div>; }\n`);
+
+    expect(code).not.toContain('Object.is($[0], a)');
+    expect(code).toContain('return <div><p>{a}</p>');
+  });
+
+  it('never drops a block that holds a component element', () => {
+    const items = names.map((name) => `<A v={${name}} />`).join('');
+    const code = run(
+      `import { A } from "x";\nexport function T(${params}) { return <div>${items}</div>; }\n`,
+    );
+
+    expect(code).toContain('Object.is($[0], a)');
+  });
+
+  it('never drops a block that holds a call', () => {
+    const items = names.map((name) => `{fn(${name})}`).join('');
+    const code = run(
+      `import { fn } from "x";\nexport function T(${params}) { return <div>${items}</div>; }\n`,
+    );
+
+    expect(code).toContain('Object.is($[0], a)');
+  });
+});
+
 describe('host-only blocks', () => {
   it('leaves a returned host element with many inputs uncached', () => {
     const code = run(
