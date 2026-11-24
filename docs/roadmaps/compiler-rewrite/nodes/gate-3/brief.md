@@ -1,7 +1,7 @@
 ---
 id: gate-3
 title: Hypothesis gate on heldout3 under debate 2
-status: todo
+status: active
 priority: must
 type: experiment
 milestone: planner
