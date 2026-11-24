@@ -36,6 +36,7 @@ import {
   walkNodes,
 } from './baseline';
 import { isCheap } from './cost';
+import { findKeptDefaults } from './defaults';
 
 const FRESH_LITERALS = new Set([
   'ObjectExpression',
@@ -433,6 +434,16 @@ export class GroupPlanner {
       return undefined;
     }
     return { expr: right, at: getRange(statement), kind: 'value' };
+  }
+
+  /**
+   * Rule D: a block with no inputs for a parameter's default literal. Emit runs it at the top
+   * of the body when the argument is undefined, so the default keeps one identity.
+   */
+  planDefault(literal: AstNode): void {
+    const range = getRange(literal);
+    this.at = range;
+    this.pushBlock([], [{ node: literal, range, flat: [], subs: [] }]);
   }
 
   /** The blocks planned so far and the slot count they use. */
@@ -1052,5 +1063,9 @@ export function runGroups(
   if (!ctx || !body) {
     return plan;
   }
-  return new GroupPlanner(ctx, ownership, plan).run(body);
+  const planner = new GroupPlanner(ctx, ownership, plan);
+  for (const item of findKeptDefaults(ctx, node)) {
+    planner.planDefault(item.literal);
+  }
+  return planner.run(body);
 }

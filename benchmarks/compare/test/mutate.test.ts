@@ -178,6 +178,44 @@ describe('mutate', () => {
     expect(flags.get('default-param/existing-passed@List:style')).toBe(true);
   });
 
+  it('flags mutants that write to values reached through a hook result', () => {
+    const source = `import { useStore } from './store.js';
+export function Board({ title }) {
+  const { toasts, settings } = useStore();
+  const visible = toasts.filter((t) => t.visible);
+  const copies = toasts.map((t) => ({ ...t }));
+  const first = visible.find((t) => t.id === settings.first);
+  const fresh = copies.find((t) => t.id === settings.first);
+  return (
+    <ul title={title}>
+      {visible.map((t) => <li key={t.id}>{t.name}</li>)}
+      {copies.map((t) => <li key={t.id}>{t.name}</li>)}
+      {first ? first.name : ''}
+      {fresh ? fresh.name : ''}
+    </ul>
+  );
+}
+`;
+    const generated = generateMutants(createCase(source), OPERATORS, 100);
+    const flags = new Map<string, boolean>();
+    for (const mutant of generated.mutants) {
+      flags.set(`${mutant.operator}/${mutant.variant}@${mutant.site}`, mutant.hookMutation);
+    }
+    // `visible` holds the hook result's own elements, and `first` is one of them.
+    expect(flags.get('callback-mutate/filter@Board:4')).toBe(true);
+    expect(flags.get('callback-mutate/map@Board:10')).toBe(true);
+    expect(flags.get('result-mutate/find@Board:6')).toBe(true);
+    // `copies` is built by the component, so writes to it or its elements still fail.
+    expect(flags.get('callback-mutate/map@Board:11')).toBe(false);
+    expect(flags.get('result-mutate/find@Board:7')).toBe(false);
+    expect(flags.get('result-mutate/map@Board:5')).toBe(false);
+    expect(flags.get('result-mutate/filter@Board:4')).toBe(false);
+    // No hook result is reached through props, and props are not a hook result.
+    for (const mutant of generated.mutants) {
+      expect(mutant.propsMutation && mutant.hookMutation).toBe(false);
+    }
+  });
+
   it('refuses a file that already uses a mutant name', () => {
     expect(() => generateMutants(createCase('const __mutKey = 1;'), OPERATORS, 1)).toThrow(/__mut/);
   });

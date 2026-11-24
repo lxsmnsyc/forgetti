@@ -384,16 +384,164 @@ function isMemberWriteTarget(ctx: Context, node: AstNode): boolean {
   }
 }
 
+// Globals that name a primitive value.
+const PRIMITIVE_GLOBALS = new Set(['undefined', 'NaN', 'Infinity']);
+
+const PRIMITIVE_OPERATORS = new Set(['-', '+', '!', '~', 'void']);
+
+/** True for a reference that resolves to no binding of the module. */
+function isGlobalReference(ctx: Pick<Context, 'globals'>, node: AstNode): boolean {
+  for (const reference of ctx.globals) {
+    if (reference.range.start === node.start && reference.range.end === node.end) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** True for an expression that always makes the same primitive: `1`, `'a'`, `-1`, `Infinity`. */
+function isPrimitiveConstant(ctx: Pick<Context, 'globals'>, node: AstNode | undefined): boolean {
+  switch (node?.type) {
+    case 'Literal':
+      // A regular expression literal makes a new object each time it runs.
+      return node.regex === undefined || node.regex === null;
+    case 'TemplateLiteral':
+      return getChildren(node, 'expressions').length === 0;
+    case 'UnaryExpression':
+      return (
+        typeof node.operator === 'string' &&
+        PRIMITIVE_OPERATORS.has(node.operator) &&
+        isPrimitiveConstant(ctx, getChild(node, 'argument'))
+      );
+    case 'Identifier':
+      return (
+        typeof node.name === 'string' &&
+        PRIMITIVE_GLOBALS.has(node.name) &&
+        isGlobalReference(ctx, node)
+      );
+    case 'ParenthesizedExpression':
+      return isPrimitiveConstant(ctx, getChild(node, 'expression'));
+    default:
+      return false;
+  }
+}
+
+/** The values of an object or array literal, or undefined when an entry is not a plain one. */
+function getLiteralValues(node: AstNode): (AstNode | null)[] | undefined {
+  const values: (AstNode | null)[] = [];
+  if (node.type === 'ArrayExpression') {
+    const elements: unknown = node.elements;
+    if (!Array.isArray(elements)) {
+      return undefined;
+    }
+    for (const element of elements) {
+      if (element === null) {
+        values.push(null);
+      } else if (isNode(element) && element.type !== 'SpreadElement') {
+        values.push(element);
+      } else {
+        return undefined;
+      }
+    }
+    return values;
+  }
+  if (node.type !== 'ObjectExpression') {
+    return undefined;
+  }
+  for (const property of getChildren(node, 'properties')) {
+    // A getter, a method or a computed key can run code or make a closure.
+    const key = getChild(property, 'key');
+    const isPlainKey = property.computed !== true || key?.type === 'Literal';
+    const value = getChild(property, 'value');
+    if (property.type !== 'Property' || property.kind !== 'init' || property.method === true) {
+      return undefined;
+    }
+    if (!isPlainKey || !value) {
+      return undefined;
+    }
+    values.push(value);
+  }
+  return values;
+}
+
+/**
+ * True for an object or array literal whose entries are all primitive constants: `{}`,
+ * `[]`, `{ a: 1, b: Infinity }`. A member read of such a value gives a primitive, or a
+ * prototype member that uncompiled code shares too, so no read can hand out a part of it.
+ */
+export function isShallowLiteral(ctx: Pick<Context, 'globals'>, node: AstNode): boolean {
+  const values = getLiteralValues(node);
+  if (!values) {
+    return false;
+  }
+  for (const value of values) {
+    if (value !== null && !isPrimitiveConstant(ctx, value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * True for an object or array literal built from primitive constants and nested literals of
+ * the same kind. It reads no name, so it makes an equal value wherever it runs.
+ */
+export function isConstantLiteral(ctx: Pick<Context, 'globals'>, node: AstNode): boolean {
+  const values = getLiteralValues(node);
+  if (!values) {
+    return false;
+  }
+  for (const value of values) {
+    if (value !== null && !isPrimitiveConstant(ctx, value) && !isConstantLiteral(ctx, value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * What the escape check knows about a value besides its uses.
+ * - `shallow`: the value is a shallow literal, so a member read or a spread of it hands out
+ *   nothing that can change.
+ * - `fresh`: uncompiled code makes the value new on every render (a kept default). Imports
+ *   and React itself are not trusted with it: a `ref` attribute, a hook such as `useRef`,
+ *   or any imported function may keep it and change it later.
+ */
+export interface EscapeMode {
+  shallow: boolean;
+  fresh: boolean;
+}
+
+/** True for a `const` that holds a shallow literal and whose members no code writes. */
+function isShallowBinding(ctx: Context, binding: Binding): boolean {
+  if (binding.kind !== 'const') {
+    return false;
+  }
+  const init = findInitializer(ctx, binding);
+  if (!init || !isShallowLiteral(ctx, init)) {
+    return false;
+  }
+  for (const reference of binding.references) {
+    const node: unknown = reference.node;
+    if (reference.write || !isNode(node) || isMemberWriteTarget(ctx, node)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * True when a module binding can hold another value or another member after load: some code
  * assigns it, or a function body writes one of its members. A member write at the top level
  * of the module runs once, at load, so it leaves the binding stable.
  * This is the one identity rule for module bindings; render purity and stable inputs use it.
+ * `mode` says what else is known about the value (see `EscapeMode`).
  */
 export function isChangingBinding(
   ctx: Context,
   binding: Binding,
   visited: Set<number> = new Set([binding.id]),
+  mode: EscapeMode = { shallow: isShallowBinding(ctx, binding), fresh: false },
 ): boolean {
   for (const reference of binding.references) {
     if (reference.write) {
@@ -411,7 +559,7 @@ export function isChangingBinding(
     }
     // A value that escapes, such as `const a = X` or `f(X)`, may be written through
     // the copy. Imports are assumed pure, so their uses are not followed.
-    if (binding.kind !== 'import' && isEscapingUse(ctx, node, visited)) {
+    if (binding.kind !== 'import' && isEscapingUse(ctx, node, visited, mode)) {
       return true;
     }
   }
@@ -479,14 +627,17 @@ function isEscapingArgument(
   call: AstNode,
   node: AstNode,
   visited: Set<number>,
+  mode: EscapeMode,
 ): boolean {
   if (isPureGlobalCall(ctx, call)) {
-    return false;
+    // A fresh value is not trusted to a callback the pure global hands it to.
+    return mode.fresh && hasCallbackArgument(ctx, call, node);
   }
   const callee = getChild(call, 'callee');
   const target = callee?.type === 'Identifier' ? findBindingAt(ctx, callee) : undefined;
   if (target?.kind === 'import') {
-    return false;
+    // An import may keep a fresh value, as `useRef(x)` does, and change it later.
+    return mode.fresh;
   }
   const fn = target && !isChangingTarget(ctx, target) ? findFunctionNode(ctx, target) : undefined;
   if (!fn || !FUNCTION_TYPES.has(fn.type)) {
@@ -520,7 +671,8 @@ function isEscapingArgument(
     return false;
   }
   visited.add(paramBinding.id);
-  return isChangingBinding(ctx, paramBinding, visited);
+  // The parameter holds the same value as the argument, so the same mode applies.
+  return isChangingBinding(ctx, paramBinding, visited, mode);
 }
 
 /** True for a callee binding that something reassigns, so its function is not known. */
@@ -533,18 +685,221 @@ function isChangingTarget(ctx: Context, binding: Binding): boolean {
   return ctx.scope.scopes[binding.scope].kind !== 'module';
 }
 
+// Nodes that hold a spread of the values they copy, as opposed to a rest target.
+const SPREAD_HOLDERS = new Set([
+  'ObjectExpression',
+  'ArrayExpression',
+  'CallExpression',
+  'NewExpression',
+]);
+
+// Wrappers that pass their expression's value on unchanged.
+const VALUE_WRAPPERS = new Set([
+  'ChainExpression',
+  'ParenthesizedExpression',
+  'TSNonNullExpression',
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+]);
+
+// Parents that only read the value of the expression they hold.
+const READING_PARENTS = new Set([
+  'ArrayExpression',
+  'ArrowFunctionExpression',
+  'AwaitExpression',
+  'BinaryExpression',
+  'CallExpression',
+  'ConditionalExpression',
+  'DoWhileStatement',
+  'ExpressionStatement',
+  'ForStatement',
+  'IfStatement',
+  'JSXExpressionContainer',
+  'JSXSpreadAttribute',
+  'JSXSpreadChild',
+  'LogicalExpression',
+  'MemberExpression',
+  'NewExpression',
+  'ReturnStatement',
+  'SequenceExpression',
+  'SwitchCase',
+  'SwitchStatement',
+  'TaggedTemplateExpression',
+  'TemplateLiteral',
+  'ThrowStatement',
+  'WhileStatement',
+  'YieldExpression',
+]);
+
+/**
+ * True when a member chain on a shallow value (`x.a`, `x[k].b`) is only read. Any other
+ * position, such as a destructuring target (`({ n: x.n } = v)`) or a `for-in`/`for-of`
+ * head (`for (x.k in o)`), may write it.
+ */
+function isMemberRead(ctx: Context, member: AstNode): boolean {
+  // Climb to the whole chain: `x.a.b` is read or written as one target.
+  let top = member;
+  for (let up = ctx.index.parents.get(top); up; up = ctx.index.parents.get(top)) {
+    const isChain = up.type === 'MemberExpression' && getChild(up, 'object') === top;
+    if (!isChain && !VALUE_WRAPPERS.has(up.type)) {
+      break;
+    }
+    top = up;
+  }
+  const parent = ctx.index.parents.get(top);
+  if (!parent) {
+    return false;
+  }
+  switch (parent.type) {
+    case 'AssignmentExpression':
+    case 'AssignmentPattern':
+      return getChild(parent, 'right') === top;
+    case 'VariableDeclarator':
+      return getChild(parent, 'init') === top;
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      return getChild(parent, 'right') === top;
+    case 'Property':
+      return ctx.index.parents.get(parent)?.type === 'ObjectExpression';
+    case 'SpreadElement': {
+      const holder = ctx.index.parents.get(parent);
+      return holder !== undefined && SPREAD_HOLDERS.has(holder.type);
+    }
+    case 'UnaryExpression':
+      return parent.operator !== 'delete';
+    default:
+      return READING_PARENTS.has(parent.type);
+  }
+}
+
+/** True when `node`, after wrappers, is the value of a `ref` attribute. */
+function isRefValue(ctx: Context, node: AstNode): boolean {
+  let top = node;
+  for (let up = ctx.index.parents.get(top); up && VALUE_WRAPPERS.has(up.type);) {
+    top = up;
+    up = ctx.index.parents.get(top);
+  }
+  const container = ctx.index.parents.get(top);
+  const attribute = container && ctx.index.parents.get(container);
+  const name = attribute && getChild(attribute, 'name');
+  return (
+    container?.type === 'JSXExpressionContainer' &&
+    attribute?.type === 'JSXAttribute' &&
+    name?.type === 'JSXIdentifier' &&
+    name.name === 'ref'
+  );
+}
+
+/** True for a function that takes a third parameter or a rest parameter. */
+function takesReceiver(fn: AstNode): boolean {
+  const params = getChildren(fn, 'params');
+  for (const param of params) {
+    if (param.type === 'RestElement') {
+      return true;
+    }
+  }
+  return params.length >= 3;
+}
+
+// Built-in reading methods whose first argument is a callback that gets the receiver.
+const CALLBACK_METHODS = new Set([
+  'every',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'flatMap',
+  'forEach',
+  'map',
+  'reduce',
+  'reduceRight',
+  'some',
+]);
+
+/** The function a callback argument names, or undefined when the check cannot see it. */
+function findCallback(ctx: Context, arg: AstNode): AstNode | undefined {
+  if (FUNCTION_TYPES.has(arg.type)) {
+    return arg;
+  }
+  const binding = arg.type === 'Identifier' ? findBindingAt(ctx, arg) : undefined;
+  if (!binding || binding.kind === 'import') {
+    return undefined;
+  }
+  // A module function, or a local `const` that holds a function literal.
+  let fn: AstNode | undefined;
+  if (ctx.scope.scopes[binding.scope].kind === 'module') {
+    fn = isChangingTarget(ctx, binding) ? undefined : findFunctionNode(ctx, binding);
+  } else if (binding.kind === 'const') {
+    fn = findInitializer(ctx, binding);
+  }
+  return fn && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
+}
+
+/**
+ * True when a built-in method call may hand its receiver to a callback: array callbacks
+ * get the array as their third argument (`xs.forEach((v, i, a) => a.push(1))`). A callback
+ * the check cannot see, such as an import, a member or a `.bind` result, counts as one that
+ * takes it. A known pure global such as `String` does not.
+ */
+function passesReceiver(ctx: Context, call: AstNode, name: string): boolean {
+  const arg = getChildren(call, 'arguments').at(0);
+  if (!CALLBACK_METHODS.has(name) || !arg) {
+    return false;
+  }
+  const fn = findCallback(ctx, arg);
+  if (fn) {
+    return takesReceiver(fn);
+  }
+  return !(
+    arg.type === 'Identifier' &&
+    typeof arg.name === 'string' &&
+    PURE_FUNCTIONS.has(arg.name) &&
+    isGlobalReference(ctx, arg)
+  );
+}
+
+// Argument shapes that may hold a function the check cannot see.
+const CALLBACK_SHAPES = new Set(['Identifier', 'MemberExpression', 'CallExpression']);
+
+/**
+ * True when a pure global call gets a function besides the value, such as the replacer of
+ * `JSON.stringify(x, replacer)`, which receives the value and may change it.
+ */
+function hasCallbackArgument(ctx: Context, call: AstNode, node: AstNode): boolean {
+  for (const arg of getChildren(call, 'arguments')) {
+    if (arg === node || isPrimitiveConstant(ctx, arg)) {
+      continue;
+    }
+    if (FUNCTION_TYPES.has(arg.type) || CALLBACK_SHAPES.has(arg.type)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * True when a use of a binding may hand its value to code that changes it later: an
  * alias, a return, a store into a literal, or an argument of an unknown call. Kept uses
  * are tags, calls of the binding, read-only uses, member reads whose value is only read,
  * non-mutating method calls, exports, and a store into a member by a top-level statement.
+ * With `shallow`, a member read and a spread are kept too: they copy primitives only.
  */
-function isEscapingUse(ctx: Context, node: AstNode, visited: Set<number>): boolean {
+function isEscapingUse(
+  ctx: Context,
+  node: AstNode,
+  visited: Set<number>,
+  mode: EscapeMode,
+): boolean {
   if (node.type === 'JSXIdentifier') {
     return false;
   }
   const parent = ctx.index.parents.get(node);
   if (!parent) {
+    return true;
+  }
+  // React writes `current` of an object given as a `ref`. Functions are only called.
+  if ((mode.fresh || mode.shallow) && isRefValue(ctx, node)) {
     return true;
   }
   switch (parent.type) {
@@ -556,20 +911,26 @@ function isEscapingUse(ctx: Context, node: AstNode, visited: Set<number>): boole
       if (getChild(parent, 'object') !== node) {
         return true;
       }
-      // `X.m()` runs with `X` as `this`, so only built-in reading methods are kept.
+      // `X.m()` runs with `X` as `this`, so only built-in reading methods are kept. Their
+      // callbacks get `X` as an argument too, so one that takes it must only read it.
       const call = ctx.index.parents.get(parent);
       if (call?.type === 'CallExpression' && getChild(call, 'callee') === parent) {
         const name = getMemberName(parent);
-        return name === undefined || !READ_METHODS.has(name);
+        return name === undefined || !READ_METHODS.has(name) || passesReceiver(ctx, call, name);
       }
-      return !isReadOnlyUse(ctx, parent);
+      return !(mode.shallow ? isMemberRead(ctx, parent) : isReadOnlyUse(ctx, parent));
+    }
+    case 'SpreadElement': {
+      // `{ ...X }`, `[...X]` and `f(...X)` copy the members, not `X`. A rest target writes.
+      const holder = ctx.index.parents.get(parent);
+      return !(mode.shallow && holder !== undefined && SPREAD_HOLDERS.has(holder.type));
     }
     case 'CallExpression':
     case 'NewExpression':
       if (getChild(parent, 'callee') === node) {
         return false;
       }
-      return isEscapingArgument(ctx, parent, node, visited);
+      return isEscapingArgument(ctx, parent, node, visited, mode);
     case 'AssignmentExpression': {
       // `Y.m = X;` as a top-level statement stores `X` once, at load.
       const left = getChild(parent, 'left');

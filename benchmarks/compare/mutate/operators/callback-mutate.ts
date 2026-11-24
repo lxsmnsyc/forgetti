@@ -1,11 +1,13 @@
 import {
   describeFunction,
   findMethodCalls,
+  getHookRoots,
   getLine,
   getPropRoots,
   getRootName,
   insert,
   isFunction,
+  isHookArray,
 } from '../ast.ts';
 import { KEY_HELPER, readMark, writeMark } from '../helpers.ts';
 import type { MutantSpec, Node, Operator } from '../types.ts';
@@ -21,6 +23,7 @@ export const callbackMutate: Operator = {
     const mutants: MutantSpec[] = [];
     for (const component of file.components) {
       const propRoots = getPropRoots(component);
+      const hookRoots = getHookRoots(component);
       for (const call of findMethodCalls(component.body, new Set(['map', 'filter', 'find']))) {
         const callee = call.callee as Node;
         const method = (callee.property as Node).name as string;
@@ -29,6 +32,8 @@ export const callbackMutate: Operator = {
         // The elements belong to props when the list is read through a prop name.
         const root = getRootName(callee.object as Node);
         const propsMutation = root !== null && propRoots.has(root);
+        // The elements belong to a hook result when the list holds that result's elements.
+        const hookMutation = !propsMutation && isHookArray(callee.object as Node, hookRoots);
 
         if (method === 'map') {
           // Only an inline callback whose element is a plain parameter and that returns JSX.
@@ -47,6 +52,7 @@ export const callbackMutate: Operator = {
             edits: [...info.prepend(writeMark(name)), ...info.probe.render(readMark(name))],
             helpers: [KEY_HELPER],
             propsMutation,
+            hookMutation,
           });
           continue;
         }
@@ -62,6 +68,7 @@ export const callbackMutate: Operator = {
           ],
           helpers: [KEY_HELPER],
           propsMutation,
+          hookMutation,
         });
       }
     }

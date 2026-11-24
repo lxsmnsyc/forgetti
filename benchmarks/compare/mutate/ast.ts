@@ -735,6 +735,165 @@ export function getPropRoots(info: FunctionInfo): Set<string> {
   return roots;
 }
 
+const HOOK_NAME = /^use(?:$|[A-Z0-9])/;
+
+// Array methods whose result holds the receiver's own elements (`filter`) or is one (`find`).
+const ELEMENT_ARRAY_METHODS = new Set([
+  'filter',
+  'slice',
+  'toSorted',
+  'toReversed',
+  'sort',
+  'reverse',
+]);
+const ELEMENT_METHODS = new Set(['find', 'findLast', 'at']);
+
+const WRAPPER_TYPES = new Set([
+  'ParenthesizedExpression',
+  'TSNonNullExpression',
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+]);
+
+function unwrapExpression(node: Node): Node {
+  let current = node;
+  while (WRAPPER_TYPES.has(current.type)) {
+    current = current.expression as Node;
+  }
+  return current;
+}
+
+/** The method name of `<receiver>.<name>(...)`, or null. */
+function getMethodName(call: Node): string | null {
+  const callee = call.callee as Node;
+  if (
+    (callee.type !== 'MemberExpression' && callee.type !== 'OptionalMemberExpression') ||
+    callee.computed === true
+  ) {
+    return null;
+  }
+  return (callee.property as Node).name as string;
+}
+
+/**
+ * The names through which a function reaches values that hook calls returned. `values`
+ * hold a hook result or a part of one: names bound by `const x = useX()` (destructured
+ * or not), and locals read from them by member reads, `find` or `at`. `arrays` hold a new
+ * array of a hook result's elements, such as `const xs = result.filter(f)`. A `map` result
+ * or any other new value is the function's own and is in neither set.
+ */
+export interface HookRoots {
+  values: Set<string>;
+  arrays: Set<string>;
+}
+
+/** True when the expression is a hook result or a part of one. */
+export function isHookValue(node: Node, roots: HookRoots): boolean {
+  const expr = unwrapExpression(node);
+  switch (expr.type) {
+    case 'Identifier':
+      return roots.values.has(expr.name as string);
+    case 'MemberExpression':
+    case 'OptionalMemberExpression': {
+      const object = expr.object as Node;
+      return isHookValue(object, roots) || (expr.computed === true && isHookArray(object, roots));
+    }
+    case 'CallExpression':
+    case 'OptionalCallExpression': {
+      const name = getMethodName(expr);
+      if (name !== null && ELEMENT_METHODS.has(name)) {
+        return isHookArray((expr.callee as Node).object as Node, roots);
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+/** True when the expression is a list whose elements are a hook result's. */
+export function isHookArray(node: Node, roots: HookRoots): boolean {
+  const expr = unwrapExpression(node);
+  if (isHookValue(expr, roots)) {
+    return true;
+  }
+  if (expr.type === 'Identifier') {
+    return roots.arrays.has(expr.name as string);
+  }
+  if (expr.type === 'CallExpression' || expr.type === 'OptionalCallExpression') {
+    const name = getMethodName(expr);
+    return (
+      name !== null &&
+      ELEMENT_ARRAY_METHODS.has(name) &&
+      isHookArray((expr.callee as Node).object as Node, roots)
+    );
+  }
+  return false;
+}
+
+/** True for `useX(...)` or `a.useX(...)`. */
+function isHookCall(node: Node): boolean {
+  const expr = unwrapExpression(node);
+  if (expr.type !== 'CallExpression' && expr.type !== 'OptionalCallExpression') {
+    return false;
+  }
+  const callee = expr.callee as Node;
+  if (callee.type === 'Identifier') {
+    return HOOK_NAME.test(callee.name as string);
+  }
+  const name = getMethodName(expr);
+  return name !== null && HOOK_NAME.test(name);
+}
+
+/** Adds every name a pattern binds, without its default values. */
+function addPatternNames(pattern: Node, names: Set<string>): void {
+  walk(pattern, (node, parent) => {
+    const isKey =
+      parent?.type === 'ObjectProperty' && parent.key === node && parent.computed !== true;
+    const isDefault = parent?.type === 'AssignmentPattern' && parent.right === node;
+    if (node.type === 'Identifier' && !isKey && !isDefault) {
+      names.add(node.name as string);
+    }
+    return isDefault ? false : undefined;
+  });
+}
+
+/** Finds the hook roots of a function's render code, nested functions left out. */
+export function getHookRoots(info: FunctionInfo): HookRoots {
+  const roots: HookRoots = { values: new Set(), arrays: new Set() };
+  const declarators: Node[] = [];
+  walk(
+    info.body,
+    (node) => {
+      if (node.type === 'VariableDeclarator' && node.init !== null && node.init !== undefined) {
+        declarators.push(node);
+      }
+    },
+    false,
+  );
+  // A local can read an earlier one, so names are added until none is new.
+  for (let changed = true; changed;) {
+    changed = false;
+    const before = roots.values.size + roots.arrays.size;
+    for (const declarator of declarators) {
+      const init = declarator.init as Node;
+      const id = declarator.id as Node;
+      if (isHookCall(init) || isHookValue(init, roots)) {
+        addPatternNames(id, roots.values);
+      } else if (isHookArray(init, roots)) {
+        // Destructuring a list of hook elements gives elements; the list itself is new.
+        if (id.type === 'Identifier') {
+          roots.arrays.add(id.name as string);
+        } else {
+          addPatternNames(id, roots.values);
+        }
+      }
+    }
+    changed = roots.values.size + roots.arrays.size !== before;
+  }
+  return roots;
+}
+
 /** The identifier a member or call chain starts from (`a` in `a?.b.c(x).d`), or null. */
 export function getRootName(node: Node): string | null {
   let current = node;

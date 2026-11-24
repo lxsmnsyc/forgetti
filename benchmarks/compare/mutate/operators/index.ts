@@ -10,6 +10,7 @@ import { aliasWrite, helperWrite } from './escape-write.ts';
 import { freshLiteral } from './fresh-literal.ts';
 import { globalRead } from './global-read.ts';
 import { identityWrite } from './identity-write.ts';
+import { keptDefault } from './kept-default.ts';
 import { mapMethod } from './map-method.ts';
 import { memberTag } from './member-tag.ts';
 import { literalInput } from './literal-input.ts';
@@ -35,4 +36,5 @@ export const OPERATORS: Operator[] = [
   memberTag,
   aliasWrite,
   helperWrite,
+  keptDefault,
 ];

@@ -14,10 +14,22 @@ interface Tally {
   memo: number;
   /** Mutants whose differences come from changing props (out of contract). */
   props: number;
+  /** Mutants whose differences come from changing a hook result (out of contract). */
+  hook: number;
   capped: number;
 }
 
-const COLUMNS = ['mutants', 'live', 'inert', 'broken', 'hung', 'failing', 'memo', 'props'] as const;
+const COLUMNS = [
+  'mutants',
+  'live',
+  'inert',
+  'broken',
+  'hung',
+  'failing',
+  'memo',
+  'props',
+  'hook',
+] as const;
 
 function createTally(): Tally {
   return {
@@ -29,6 +41,7 @@ function createTally(): Tally {
     failing: 0,
     memo: 0,
     props: 0,
+    hook: 0,
     capped: 0,
   };
 }
@@ -49,20 +62,25 @@ function addResult(tally: Tally, result: MutantResult): void {
   } else {
     tally.live += 1;
   }
-  // A mutant counts once: failing beats props, props beats memo.
+  // A mutant counts once: failing beats props, props beats hook, hook beats memo.
   let failing = false;
   let props = false;
+  let hook = false;
   for (const difference of result.differences) {
     if (isFailing(difference)) {
       failing = true;
     } else if (difference.allowance === 'props') {
       props = true;
+    } else if (difference.allowance === 'hook') {
+      hook = true;
     }
   }
   if (failing) {
     tally.failing += 1;
   } else if (props) {
     tally.props += 1;
+  } else if (hook) {
+    tally.hook += 1;
   } else if (result.differences.length > 0) {
     tally.memo += 1;
   }
@@ -217,6 +235,11 @@ export function formatReport(results: MutantResult[], generated: Map<string, Gen
       'Allowed differences (props mutation: the component changes a value it got through props)',
       results,
       'props',
+    ),
+    formatDifferences(
+      'Allowed differences (hook result mutation: the component changes a value it got from a hook call)',
+      results,
+      'hook',
     ),
   ];
 

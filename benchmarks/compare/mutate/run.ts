@@ -182,9 +182,11 @@ export async function runCell(
 /**
  * A difference that is reported but does not fail the check: `memo` when it sits
  * inside output React may skip behind `memo`, `props` when the mutant changes a value
- * the component got through its props (out of contract: it breaks the Rules of React).
+ * the component got through its props (out of contract: it breaks the Rules of React),
+ * `hook` when it changes a value it got from a hook call (out of contract for the same
+ * reason: hook results are immutable).
  */
-export type Allowance = 'memo' | 'props' | null;
+export type Allowance = 'memo' | 'props' | 'hook' | null;
 
 export interface Difference {
   compiler: Compiler;
@@ -315,6 +317,8 @@ function compareCells(
     let allowance: Allowance = null;
     if (mutant.propsMutation) {
       allowance = 'props';
+    } else if (mutant.hookMutation) {
+      allowance = 'hook';
     } else if (
       mutant.exempt !== null &&
       kind === 'html' &&

@@ -100,6 +100,12 @@ export interface MutantSpec {
    * differences are reported as allowed (props mutation) and do not fail the run.
    */
   propsMutation?: boolean;
+  /**
+   * The mutant writes to a value the component got from a hook call. Hook results are
+   * immutable by the Rules of React, so the user ruled this out of contract too: its
+   * differences are reported as allowed (hook result mutation). Load failures still fail.
+   */
+  hookMutation?: boolean;
 }
 
 /** A mutation operator. Each one lives in its own module under `operators/`. */
@@ -127,4 +133,6 @@ export interface Mutant {
   exempt: string | null;
   /** Copied from `MutantSpec.propsMutation`. */
   propsMutation: boolean;
+  /** Copied from `MutantSpec.hookMutation`. */
+  hookMutation: boolean;
 }

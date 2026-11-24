@@ -1,4 +1,4 @@
-import { getLine, getPropRoots, getRootName, insert } from '../ast.ts';
+import { getHookRoots, getLine, getPropRoots, getRootName, insert, isHookArray } from '../ast.ts';
 import { KEY_HELPER, readMark, writeMark } from '../helpers.ts';
 import type { MutantSpec, Node, Operator } from '../types.ts';
 
@@ -33,6 +33,7 @@ export const resultMutate: Operator = {
         continue;
       }
       const propRoots = getPropRoots(component);
+      const hookRoots = getHookRoots(component);
       for (const statement of component.body.body as Node[]) {
         if (statement.type !== 'VariableDeclaration') {
           continue;
@@ -62,6 +63,11 @@ export const resultMutate: Operator = {
           // through a prop. `filter` and `map` return a new array, which is the component's own.
           const root = getRootName((init.callee as Node).object as Node);
           const propsMutation = method === 'find' && root !== null && propRoots.has(root);
+          // The same holds for a list of a hook result's elements.
+          const hookMutation =
+            !propsMutation &&
+            method === 'find' &&
+            isHookArray((init.callee as Node).object as Node, hookRoots);
           const name = id.name as string;
           mutants.push({
             variant: method,
@@ -69,6 +75,7 @@ export const resultMutate: Operator = {
             edits: [insert(statement.end, ` ${writeMark(name)}`), ...probe.render(readMark(name))],
             helpers: [KEY_HELPER],
             propsMutation,
+            hookMutation,
           });
         }
       }
