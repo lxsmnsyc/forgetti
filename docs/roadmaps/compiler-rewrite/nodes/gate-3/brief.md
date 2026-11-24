@@ -9,7 +9,7 @@ gate: true
 hypothesis: docs/roadmaps/compiler-rewrite/debate-2/debate.md
 size: M
 added: 2026-11-23
-spent: 199896
+spent: 309019
 verify: pnpm --filter compare gate --set heldout3
 owns:
   - benchmarks/compare/results/**
