@@ -1,7 +1,7 @@
 ---
 id: hook-result-cache
 title: Cache work derived from hook results
-status: todo
+status: active
 priority: should
 type: feature
 milestone: tree-cache
