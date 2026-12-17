@@ -1,7 +1,8 @@
 ---
 id: docs
 title: Rewrite the docs for the new compiler
-status: active
+status: done
+spent: 180804
 priority: must
 type: docs
 milestone: release
@@ -31,9 +32,9 @@ Rewrite the user docs for the new compiler: options, presets for React 19 and Pr
 
 ## Acceptance
 
-- [ ] Every example in the docs is compiled by a test, so the docs cannot drift from the output.
-- [ ] `docs/optimizations.md` names the 0.8 behaviors that changed (no outlined JSX, no caching of `use()` and impure statements).
-- [ ] `check_prose.py` from plain-writing passes.
+- [x] Every example in the docs is compiled by a test, so the docs cannot drift from the output.
+- [x] `docs/optimizations.md` names the 0.8 behaviors that changed (no outlined JSX, no caching of `use()` and impure statements).
+- [x] `check_prose.py` from plain-writing passes.
 
 ## Sizing
 
