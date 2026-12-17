@@ -7,10 +7,10 @@ type: fix
 milestone: sound-baseline
 size: S
 added: 2026-11-24
-verify: pnpm --filter forgetti test test/next/eligibility
+verify: pnpm --filter forgetti test test/eligibility
 owns:
-  - packages/forgetti/src/next/eligibility/**
-  - packages/forgetti/test/next/eligibility/**
+  - packages/forgetti/src/eligibility/**
+  - packages/forgetti/test/eligibility/**
 depends_on:
   - on: eligibility-writes
     kind: hard

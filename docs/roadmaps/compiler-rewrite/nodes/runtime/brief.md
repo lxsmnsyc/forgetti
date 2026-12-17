@@ -7,7 +7,7 @@ type: feature
 milestone: sound-baseline
 size: M
 spent: 324351
-verify: pnpm --filter forgetti test test/next/runtime
+verify: pnpm --filter forgetti test test/runtime
 owns:
   - packages/forgetti/runtime/next.ts
   - packages/forgetti/test/next/runtime.test.ts

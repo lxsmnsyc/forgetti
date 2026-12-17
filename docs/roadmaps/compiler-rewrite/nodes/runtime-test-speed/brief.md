@@ -1,16 +1,16 @@
 ---
 id: runtime-test-speed
 title: Cut the runtime test matrix time
-status: todo
+status: active
 priority: should
 type: chore
 milestone: sound-baseline
 size: S
 added: 2026-11-22
-verify: pnpm --filter forgetti test test/next/runtime
+verify: pnpm --filter forgetti test test/runtime
 owns:
-  - packages/forgetti/test/next/runtime/**
-  - packages/forgetti/test/next/runtime.test.ts
+  - packages/forgetti/test/runtime/**
+  - packages/forgetti/test/runtime.test.ts
 depends_on:
   - on: runtime
     kind: hard
@@ -21,7 +21,7 @@ depends_on:
 
 ## Goal
 
-`pnpm --filter forgetti test` takes about 85 s, and 94% of that is the runtime matrix in `test/next/runtime.test.ts`. Every later node runs it in its fast check. Bring the full forgetti test run under 40 s without losing coverage.
+`pnpm --filter forgetti test` takes about 85 s, and 94% of that is the runtime matrix in `test/runtime.test.ts`. Every later node runs it in its fast check. Bring the full forgetti test run under 40 s without losing coverage.
 
 ## Context
 

@@ -1,7 +1,7 @@
 ---
 id: docs
 title: Rewrite the docs for the new compiler
-status: todo
+status: active
 priority: must
 type: docs
 milestone: release
