@@ -158,7 +158,7 @@ A unit marked `/* @forgetti skip */` gets no diagnostic. [How forgetti compiles 
 | `returns-fresh-from-hook` | Is a hook that returns a value created in this render that a closure changes later. |
 | `escaping-closure` | Passes out a closure that holds a value that can still change. |
 | `conditional-hook` | Calls a hook in a branch, in a loop or after an early return. |
-| `unsupported-syntax` | Reserved. forgetti 0.9 does not report it. |
+| `unsupported-syntax` | Uses a form the compiler cannot check, such as a local that holds `globalThis`, `window` or `self`. |
 
 ## `PRESETS`
 
