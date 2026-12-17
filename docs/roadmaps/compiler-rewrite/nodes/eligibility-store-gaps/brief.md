@@ -1,7 +1,7 @@
 ---
 id: eligibility-store-gaps
 title: "Eligibility: rare store and alias forms left open by eligibility-writes"
-status: todo
+status: active
 priority: should
 type: fix
 milestone: sound-baseline
