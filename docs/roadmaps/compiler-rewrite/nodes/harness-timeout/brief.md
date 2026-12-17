@@ -1,7 +1,7 @@
 ---
 id: harness-timeout
 title: Time out a hung case in the compare harness
-status: todo
+status: active
 priority: should
 type: feature
 milestone: sound-baseline

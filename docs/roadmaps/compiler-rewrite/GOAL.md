@@ -1,6 +1,5 @@
 ---
 milestones: [sound-baseline, grouped-slots, tree-cache, planner, release]
-run: sequential
 review: auto
 merge:
   mode: maintainer
@@ -38,7 +37,7 @@ forgetti ships a new compiler built on oxc-parser and magic-string. It replaces 
 ## Constraints
 
 - Starts after PR #39 (`chore/repo-setup`) merges. Every `verify` command assumes its tsdown, vitest 5, oxlint and changesets setup.
-- One worktree at a time. The machine has 8 GB RAM and 8 cores and is CPU-bound (debate J1).
+- At most two worktrees at a time (user, 2026-12-17). The machine has 8 GB RAM and 8 cores and is CPU-bound (debate J1), so never run two full checks at once.
 - About 9k lines are expected (debate P9). Token budget: 3.5M, set by the user on 2026-11-21 from the measured rate of `contracts` (186k for an M node with a fresh review). This overrides the debate's 600k estimate and its 800k kill line, which counted only the code written. Recheck spend against it after `s1-baseline`.
 - debate-2 budget: about 1.6M tokens for 6 to 7 nodes (census, harness, `heldout3`, mutation check, up to two family nodes, prune, gate), on top of 6.92M spent and 0.76M for the debate. Budget set to 9.3M.
 - At most two family nodes. Each needs 15% of the equal-to-plain steps from the census to start, and stops if it closes less than half its predicted share (debate-2 P18, P21).
@@ -78,7 +77,7 @@ forgetti ships a new compiler built on oxc-parser and magic-string. It replaces 
 
 ## Open questions
 
-- Bump level of the `switch` changeset. The changesets rules need the maintainer's approval for a breaking bump. Blocks `switch`.
+- None open. The `switch` changeset is a minor bump to 0.9.0 (maintainer, 2026-12-17).
 
 ## Gates
 

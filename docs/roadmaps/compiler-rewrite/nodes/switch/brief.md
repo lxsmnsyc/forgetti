@@ -1,7 +1,7 @@
 ---
 id: switch
 title: Ship the new compiler as forgetti and port the plugins
-status: todo
+status: active
 priority: must
 type: feature
 milestone: release
@@ -39,7 +39,7 @@ Make the new compiler the `forgetti` package. Remove the 0.8 Babel compiler and 
 - [ ] `packages/forgetti/src/` holds only the new compiler. `@babel/*` is gone from every published package.
 - [ ] Both example apps build and render with their plugin.
 - [ ] The `packages/forgetti/src/**` lint exemption in `oxlint.config.ts` is removed and lint passes.
-- [ ] A changeset at the level the maintainer approved (GOAL.md open question).
+- [ ] A minor changeset (0.9.0), approved by the maintainer on 2026-12-17.
 - [ ] Full check passes.
 
 ## Sizing
