@@ -1,7 +1,7 @@
 ---
 id: eligibility-store-gaps
 title: "Eligibility: rare store and alias forms left open by eligibility-writes"
-status: active
+status: done
 priority: should
 type: fix
 milestone: sound-baseline
@@ -33,8 +33,8 @@ Close the soundness gaps that `eligibility-writes` lists under "remaining gaps" 
 
 ## Acceptance
 
-- [ ] A failing test on the base for each form that reproduces, then a bail on the branch, with an allowed twin next to it.
-- [ ] Forms that do not reproduce or cannot be closed cheaply are recorded in the outcome.
-- [ ] The 15 base and 20 tuning corpus files keep their eligibility result.
-- [ ] `pnpm --filter forgetti test` and typecheck pass.
+- [x] A failing test on the base for each form that reproduces, then a bail on the branch, with an allowed twin next to it.
+- [x] Forms that do not reproduce or cannot be closed cheaply are recorded in the outcome.
+- [x] The 15 base and 20 tuning corpus files keep their eligibility result.
+- [x] `pnpm --filter forgetti test` and typecheck pass.
 - From the `fix-rc-callbacks` review: a global read through an alias (`const g = globalThis; () => a + g.__g`) is not seen as a global read, so a closure passed to a child goes stale when `g.__g` changes. It was already so before that node. Treat a binding initialized to `globalThis`, `window` or `self` as a global.
