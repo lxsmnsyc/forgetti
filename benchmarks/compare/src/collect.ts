@@ -1,14 +1,11 @@
 import { readSet } from './corpus.ts';
-import { compileCase, type NextCompile } from './compilers.ts';
-import { createLoader, loadNextCompile } from './loader.ts';
-import { runScenarios, writeModule } from './run.ts';
+import { CELL_TIMEOUT_MS, createCellRunner } from './cell-runner.ts';
 import {
   COMPILERS,
   getCellKey,
   TARGETS,
   type CaseResult,
   type Cell,
-  type CompileInfo,
   type Compiler,
   type CorpusCase,
   type Target,
@@ -24,6 +21,8 @@ export interface CollectOptions {
   only?: string[];
   /** Cases read from outside the corpus, such as a test fixture. They run after the sets. */
   extraCases?: CorpusCase[];
+  /** Time limit of one cell in milliseconds. The default is `CELL_TIMEOUT_MS`. */
+  timeoutMs?: number;
 }
 
 /** React Compiler only supports React. Every compiler is skipped for a target the case does not list. */
@@ -34,50 +33,18 @@ function isSupported(compiler: Compiler, target: Target, testCase: CorpusCase): 
   return !(compiler === 'react-compiler' && target === 'preact');
 }
 
-async function collectCell(
-  compiler: Compiler,
-  target: Target,
-  testCase: CorpusCase,
-  compileNext: NextCompile | null,
-  loader: Awaited<ReturnType<typeof createLoader>>,
-): Promise<Cell> {
-  // A compiler that throws on any file is a failed cell, not a crash of the whole run.
-  let compile: CompileInfo;
-  try {
-    compile = compileCase(compiler, testCase, target, compileNext);
-  } catch (error) {
-    const empty: CompileInfo = {
-      code: testCase.source,
-      siblings: [],
-      raw: 0,
-      gz: 0,
-      slots: 0,
-      ms: 0,
-      units: 0,
-      compiled: 0,
-      bailouts: [],
-    };
-    return { compile: empty, steps: [], failure: `compile: ${String(error).slice(0, 300)}` };
-  }
-  try {
-    const file = writeModule(compiler, target, testCase, compile);
-    const steps = await runScenarios(loader, target, testCase, file);
-    return { compile, steps };
-  } catch (error) {
-    return { compile, steps: [], failure: String(error).slice(0, 300) };
-  }
-}
-
-/** Compiles and runs every case of the chosen sets with each compiler on each target. */
+/**
+ * Compiles and runs every case of the chosen sets with each compiler on each target.
+ * A cell that runs past `timeoutMs` is ended and reported as a timeout.
+ */
 export async function collect(options: CollectOptions): Promise<CaseResult[]> {
   const compilers = options.compilers ?? COMPILERS;
   const targets = options.targets ?? TARGETS;
-  const loader = await createLoader();
+  const runner = createCellRunner({
+    withNext: compilers.includes('next'),
+    timeoutMs: options.timeoutMs ?? CELL_TIMEOUT_MS,
+  });
   try {
-    const compileNext = compilers.includes('next')
-      ? ((await loadNextCompile(loader)) as NextCompile)
-      : null;
-
     const testCases: CorpusCase[] = [];
     for (const set of options.sets) {
       testCases.push(...readSet(set));
@@ -93,10 +60,7 @@ export async function collect(options: CollectOptions): Promise<CaseResult[]> {
       for (const target of targets) {
         for (const compiler of compilers) {
           if (isSupported(compiler, target, testCase)) {
-            cells.set(
-              getCellKey(compiler, target),
-              await collectCell(compiler, target, testCase, compileNext, loader),
-            );
+            cells.set(getCellKey(compiler, target), await runner.run(compiler, target, testCase));
           }
         }
       }
@@ -104,6 +68,6 @@ export async function collect(options: CollectOptions): Promise<CaseResult[]> {
     }
     return results;
   } finally {
-    await loader.close();
+    await runner.close();
   }
 }

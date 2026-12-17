@@ -101,6 +101,8 @@ export interface Cell {
   steps: StepResult[];
   /** Set when the module failed to load or a scenario threw outside a step. */
   failure?: string;
+  /** Set when the cell ran past the time limit and its worker was ended. `failure` is set too. */
+  timedOut?: true;
 }
 
 export interface CaseResult {
