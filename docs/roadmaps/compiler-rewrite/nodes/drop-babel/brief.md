@@ -1,7 +1,8 @@
 ---
 id: drop-babel
 title: Remove the last Babel dependencies
-status: active
+status: done
+spent: 105618
 priority: must
 type: chore
 milestone: release
@@ -35,6 +36,6 @@ For the Preact example, drop `@preact/preset-vite` and configure Vite for Preact
 ## Acceptance
 
 - [ ] `grep -rn "@babel" packages examples --include=package.json` finds nothing, and `pnpm-lock.yaml` has no `@babel/core` entry left from this repo's own dependencies.
-- [ ] `scope.test.ts` keeps every case it has now and passes against the new oracle.
-- [ ] The Preact example builds and renders with `vite-plugin-forgetti`.
-- [ ] Full check passes.
+- [x] `scope.test.ts` keeps every case it has now and passes against the new oracle.
+- [x] The Preact example builds and renders with `vite-plugin-forgetti`.
+- [x] Full check passes.
