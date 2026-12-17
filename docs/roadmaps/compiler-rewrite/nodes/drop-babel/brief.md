@@ -2,7 +2,7 @@
 id: drop-babel
 title: Remove the last Babel dependencies
 status: todo
-priority: should
+priority: must
 type: chore
 milestone: release
 size: S
