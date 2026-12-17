@@ -8,7 +8,7 @@ milestone: sound-baseline
 size: M
 spent: 290000
 added: 2026-11-22
-verify: pnpm --filter forgetti test test/next/eligibility
+verify: pnpm --filter forgetti test test/eligibility
 owns:
   - packages/forgetti/src/next/eligibility/**
   - packages/forgetti/test/next/eligibility/**

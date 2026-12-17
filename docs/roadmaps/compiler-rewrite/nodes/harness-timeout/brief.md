@@ -1,7 +1,8 @@
 ---
 id: harness-timeout
 title: Time out a hung case in the compare harness
-status: todo
+status: done
+spent: 116044
 priority: should
 type: feature
 milestone: sound-baseline
@@ -30,6 +31,6 @@ A case that never finishes for one compiler and target must count as a differenc
 
 ## Acceptance
 
-- [ ] A case whose input loops forever is reported as a difference named `timeout` for the cells that hang, and the command still exits.
-- [ ] The limit is set by one constant or flag, default 10 s per cell.
-- [ ] `pnpm --filter compare test` passes and takes no more than 20% longer than before.
+- [x] A case whose input loops forever is reported as a difference named `timeout` for the cells that hang, and the command still exits.
+- [x] The limit is set by one constant or flag, default 10 s per cell.
+- [x] `pnpm --filter compare test` passes and takes no more than 20% longer than before.

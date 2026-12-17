@@ -1,7 +1,7 @@
 ---
 id: hook-result-cache
 title: Cache work derived from hook results
-status: todo
+status: active
 priority: should
 type: feature
 milestone: tree-cache
@@ -9,8 +9,8 @@ size: M
 added: 2026-11-24
 verify: pnpm --filter compare gate --set base --set tuning
 owns:
-  - packages/forgetti/src/next/plan/**
-  - packages/forgetti/test/next/plan/**
+  - packages/forgetti/src/plan/**
+  - packages/forgetti/test/plan/**
 depends_on:
   - on: fix-tree-view-size
     kind: hard

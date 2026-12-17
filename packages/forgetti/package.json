@@ -3,7 +3,6 @@
   "version": "0.8.5",
   "description": "Solve your hook spaghetti. Inspired by React Forget",
   "keywords": [
-    "babel",
     "compiler",
     "memoization",
     "preact",
@@ -42,16 +41,6 @@
       "default": "./dist/index.js"
     },
     "./runtime": {
-      "development": {
-        "import": {
-          "types": "./dist/runtime.d.ts",
-          "default": "./dist/development/runtime.js"
-        },
-        "require": {
-          "types": "./dist/runtime.d.cts",
-          "default": "./dist/development/runtime.cjs"
-        }
-      },
       "import": {
         "types": "./dist/runtime.d.ts",
         "default": "./dist/runtime.js"
@@ -76,19 +65,18 @@
     "optimize": "node example > output.js"
   },
   "dependencies": {
-    "@babel/traverse": "^7.23.2",
-    "@babel/types": "^7.23.0",
     "magic-string": "1.4.5",
     "oxc-parser": "0.159.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.23.7",
-    "@types/babel__core": "^7.20.5",
-    "@types/babel__traverse": "^7.20.3",
+    "@types/estree": "^1.0.11",
     "@types/node": "^26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "eslint-scope": "^9.1.3",
+    "eslint-visitor-keys": "^5.0.1",
     "happy-dom": "21.0.4",
+    "oxfmt": "^0.79.0",
     "preact": "11.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -97,10 +85,7 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.1"
   },
-  "peerDependencies": {
-    "@babel/core": "^7"
-  },
   "engines": {
-    "node": ">=10"
+    "node": ">=20"
   }
 }

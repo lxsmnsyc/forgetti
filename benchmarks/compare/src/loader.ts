@@ -7,8 +7,8 @@ export const REPO_DIR = path.resolve(COMPARE_DIR, '../..');
 export const CORPUS_DIR = path.join(REPO_DIR, 'benchmarks/corpus');
 export const OUT_DIR = path.join(COMPARE_DIR, '.out');
 
-const NEXT_ENTRY = path.join(REPO_DIR, 'packages/forgetti/src/next/index.ts');
-const NEXT_RUNTIME = path.join(REPO_DIR, 'packages/forgetti/runtime/next.ts');
+const NEXT_ENTRY = path.join(REPO_DIR, 'packages/forgetti/src/index.ts');
+const NEXT_RUNTIME = path.join(REPO_DIR, 'packages/forgetti/runtime/index.ts');
 
 export interface Loader {
   load(file: string): Promise<Record<string, unknown>>;

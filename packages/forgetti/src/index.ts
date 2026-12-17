@@ -1,234 +1,154 @@
-import type * as babel from '@babel/core';
-import type * as t from '@babel/types';
-import { expandExpressions } from './core/expand-expressions';
-import { inlineExpressions } from './core/inline-expressions';
-import optimizeJSX from './core/optimize-jsx';
-import Optimizer from './core/optimizer';
-import type { HookRegistration, ImportDefinition, Options } from './core/presets';
-import { PRESETS } from './core/presets';
-import { simplifyExpressions } from './core/simplify-expressions';
-import type { State, StateContext } from './core/types';
-import {
-  getImportSpecifierName,
-  isComponent,
-  isComponentValid,
-  isHookOrComponentName,
-  shouldSkipNode,
-} from './core/utils/checks';
-import { getHOCDefinitionFromCallee } from './core/utils/get-hoc-definition-from-callee';
-import unwrapPath from './core/utils/unwrap-path';
+import type { SourceMap } from 'magic-string';
+import { checkEligibility } from './eligibility';
+import { emit } from './emit';
+import type { CachePlan } from './ir';
+import { analyzeOwnership } from './ownership';
+import { parseAndScope, resolvePreset } from './parse';
+import { runPlanPasses } from './plan';
 
-export type { Options };
+export { PRESETS } from './parse';
 
-function registerHookSpecifiers(
-  ctx: StateContext,
-  path: babel.NodePath<t.ImportDeclaration>,
-  hook: HookRegistration,
-): void {
-  let specifier: (typeof path.node.specifiers)[0];
-  for (let i = 0, len = path.node.specifiers.length; i < len; i++) {
-    specifier = path.node.specifiers[i];
-    switch (specifier.type) {
-      case 'ImportDefaultSpecifier': {
-        if (hook.kind === 'default') {
-          ctx.registrations.hooks.identifiers.set(specifier.local, hook);
-        }
-        break;
-      }
-      case 'ImportNamespaceSpecifier': {
-        let current = ctx.registrations.hooks.namespaces.get(specifier.local);
-        if (!current) {
-          current = [];
-        }
-        current.push(hook);
-        ctx.registrations.hooks.namespaces.set(specifier.local, current);
-        break;
-      }
-      case 'ImportSpecifier': {
-        if (
-          (hook.kind === 'named' && getImportSpecifierName(specifier) === hook.name) ||
-          (hook.kind === 'default' && getImportSpecifierName(specifier) === 'default')
-        ) {
-          ctx.registrations.hooks.identifiers.set(specifier.local, hook);
-        }
-        break;
-      }
-    }
-  }
+export type ImportDefinition =
+  | { kind: 'named'; name: string; source: string }
+  | { kind: 'default'; source: string };
+
+/** A `RegExp` as plain data, so plugins can pass presets through JSON-like config. */
+export interface RawRegExp {
+  source: string;
+  flags: string;
 }
 
-function registerHOCSpecifiers(
-  ctx: StateContext,
-  path: babel.NodePath<t.ImportDeclaration>,
-  hoc: ImportDefinition,
-): void {
-  let specifier: (typeof path.node.specifiers)[0];
-  for (let i = 0, len = path.node.specifiers.length; i < len; i++) {
-    specifier = path.node.specifiers[i];
-    switch (specifier.type) {
-      case 'ImportDefaultSpecifier': {
-        if (hoc.kind === 'default') {
-          ctx.registrations.hocs.identifiers.set(specifier.local, hoc);
-        }
-        break;
-      }
-      case 'ImportNamespaceSpecifier': {
-        let current = ctx.registrations.hocs.namespaces.get(specifier.local);
-        if (!current) {
-          current = [];
-        }
-        current.push(hoc);
-        ctx.registrations.hocs.namespaces.set(specifier.local, current);
-        break;
-      }
-      case 'ImportSpecifier': {
-        if (
-          (hoc.kind === 'named' && getImportSpecifierName(specifier) === hoc.name) ||
-          (hoc.kind === 'default' && getImportSpecifierName(specifier) === 'default')
-        ) {
-          ctx.registrations.hocs.identifiers.set(specifier.local, hoc);
-        }
-        break;
-      }
-    }
-  }
-}
+export type HookType =
+  /** `useRef`: the result is a stable object. */
+  | 'ref'
+  /** `useMemo`: the callback runs only when deps change, and the result is opaque. */
+  | 'memo'
+  /** `useCallback`: the result is opaque. */
+  | 'callback'
+  /** `useEffect`, `useLayoutEffect`, `useInsertionEffect`: the callback never runs during render. */
+  | 'effect'
+  /** `useState`, `useReducer`: `[value, setter]`. The value is opaque and never mutated, the setter is stable. */
+  | 'state'
+  /** `use()`: may be called in branches and loops, never cached. */
+  | 'use'
+  /** `useEffectEvent`: the result is never an input of any slot. */
+  | 'effect-event';
 
-function extractImportIdentifiers(
-  ctx: StateContext,
-  path: babel.NodePath<t.ImportDeclaration>,
-): void {
-  const mod = path.node.source.value;
-
-  // Identify hooks
-  let hook: HookRegistration;
-  const { imports } = ctx.preset;
-  for (let i = 0, len = imports.hooks.length; i < len; i++) {
-    hook = imports.hooks[i];
-    if (mod === hook.source) {
-      registerHookSpecifiers(ctx, path, hook);
-    }
-  }
-  // Identify hocs
-  let hoc: ImportDefinition;
-  for (let i = 0, len = imports.hocs.length; i < len; i++) {
-    hoc = imports.hocs[i];
-    if (mod === hoc.source) {
-      registerHOCSpecifiers(ctx, path, hoc);
-    }
-  }
-}
-
-type Argument =
-  | t.Expression
-  | t.ArgumentPlaceholder
-  | t.JSXNamespacedName
-  | t.SpreadElement
-  | t.FunctionDeclaration;
-
-function transformFunction(
-  ctx: StateContext,
-  path: babel.NodePath<Argument>,
-  checkName: boolean,
-): void {
-  const unwrapped = unwrapPath(path, isComponent);
-  if (unwrapped && isComponentValid(ctx, unwrapped.node, checkName)) {
-    if (unwrapped.node.async || unwrapped.node.generator) {
-      return;
-    }
-    if (!checkName && unwrapped.node.type !== 'ArrowFunctionExpression') {
-      unwrapped.node.id = undefined;
-    }
-    // inline expressions
-    inlineExpressions(unwrapped);
-    simplifyExpressions(unwrapped);
-    // expand for assignment and hook calls
-    expandExpressions(ctx, unwrapped);
-    optimizeJSX(ctx, unwrapped);
-    // optimize
-    new Optimizer(ctx, unwrapped).optimize();
-    // inline again
-    inlineExpressions(unwrapped);
-  }
-}
-
-function transformHOC(ctx: StateContext, path: babel.NodePath<t.CallExpression>): void {
-  if (path.node.arguments.length === 0) {
-    return;
-  }
-  const definition = getHOCDefinitionFromCallee(ctx, path);
-  if (definition) {
-    transformFunction(ctx, path.get('arguments')[0], false);
-  }
-}
-
-function transformVariableDeclarator(
-  ctx: StateContext,
-  path: babel.NodePath<t.VariableDeclarator>,
-): void {
-  if (
-    path.node.init &&
-    path.node.id.type === 'Identifier' &&
-    isHookOrComponentName(ctx, path.node.id) &&
-    !shouldSkipNode(path.node) &&
-    (path.parent.type === 'VariableDeclaration' ? !shouldSkipNode(path.parent) : true)
-  ) {
-    transformFunction(ctx, path.get('init') as babel.NodePath<Argument>, false);
-  }
-}
-
-export default function forgettiPlugin(): babel.PluginObj<State> {
-  return {
-    name: 'forgetti',
-    visitor: {
-      Program(programPath, { opts }): void {
-        const preset = typeof opts.preset === 'string' ? PRESETS[opts.preset] : opts.preset;
-        const ctx: StateContext = {
-          imports: new Map(),
-          registrations: {
-            hooks: {
-              identifiers: new Map(),
-              namespaces: new Map(),
-            },
-            hocs: {
-              identifiers: new Map(),
-              namespaces: new Map(),
-            },
-          },
-          preset,
-          filters: {
-            component: new RegExp(preset.filters.component.source, preset.filters.component.flags),
-            hook: preset.filters.hook
-              ? new RegExp(preset.filters.hook.source, preset.filters.hook.flags)
-              : undefined,
-          },
-        };
-
-        // Register all import specifiers
-        programPath.traverse({
-          ImportDeclaration(path) {
-            extractImportIdentifiers(ctx, path);
-          },
-        });
-
-        programPath.traverse({
-          // Check for HOCs
-          CallExpression(path) {
-            transformHOC(ctx, path);
-          },
-          FunctionDeclaration(path) {
-            transformFunction(ctx, path, true);
-          },
-          FunctionExpression(path) {
-            transformFunction(ctx, path, true);
-          },
-          VariableDeclarator(path) {
-            transformVariableDeclarator(ctx, path);
-          },
-        });
-
-        programPath.scope.crawl();
-      },
-    },
+export interface Preset {
+  filters: { component: RawRegExp; hook?: RawRegExp };
+  runtime: { useRef: ImportDefinition };
+  imports: {
+    hooks: (ImportDefinition & { type: HookType })[];
+    /** HOCs whose first argument is a component, such as `memo` and `forwardRef`. */
+    hocs: ImportDefinition[];
   };
+}
+
+export interface CompileOptions {
+  preset: 'react' | 'preact' | Preset;
+  filename: string;
+  sourceMap?: boolean;
+}
+
+export type BailoutReason =
+  | 'mutates-props'
+  | 'mutates-state'
+  | 'mutates-hook-argument'
+  | 'stores-fresh-in-ref'
+  | 'stores-fresh-in-module'
+  | 'returns-fresh-from-hook'
+  | 'escaping-closure'
+  | 'conditional-hook'
+  | 'unsupported-syntax';
+
+export interface Diagnostic {
+  /** Component or hook name. */
+  unit: string;
+  reason: BailoutReason;
+  /** UTF-16 index into the input. */
+  start: number;
+  end: number;
+  message: string;
+}
+
+export interface CompileResult {
+  code: string;
+  map: SourceMap | null;
+  diagnostics: Diagnostic[];
+  /** Every component and hook found, compiled or not, for the bailout-rate gate. */
+  units: { name: string; compiled: boolean }[];
+}
+
+/** Compiles one module. Throws on a syntax error, like `parseAndScope`. */
+export function compile(code: string, options: CompileOptions): CompileResult {
+  // Phase 1: parse, find units and build scopes.
+  const preset = resolvePreset(options.preset);
+  const parsed = parseAndScope(code, options);
+
+  // Phase 2: eligibility. Skipped units get neither a diagnostic nor a plan.
+  const eligibility = checkEligibility(parsed, preset);
+  const diagnostics: Diagnostic[] = [];
+  const units: CompileResult['units'] = [];
+  const plans: CachePlan[] = [];
+
+  for (const unit of parsed.units) {
+    const entry = eligibility.find((item) => item.unit === unit.id);
+    if (unit.skip) {
+      units.push({ name: unit.name, compiled: false });
+      continue;
+    }
+    if (entry && !entry.ok) {
+      diagnostics.push({
+        unit: unit.name,
+        reason: entry.reason,
+        start: entry.range.start,
+        end: entry.range.end,
+        message: entry.message,
+      });
+      units.push({ name: unit.name, compiled: false });
+      continue;
+    }
+
+    // Phase 3: ownership. A closure that escapes early bails the unit out.
+    const ownership = analyzeOwnership(parsed, unit.id);
+    const bailout = ownership.bailout;
+    if (bailout) {
+      diagnostics.push({
+        unit: unit.name,
+        reason: bailout.reason,
+        start: bailout.range.start,
+        end: bailout.range.end,
+        message: bailout.message,
+      });
+      units.push({ name: unit.name, compiled: false });
+      continue;
+    }
+
+    // Phase 4: the planner passes. A unit with no block is compiled and left as written.
+    const empty: CachePlan = {
+      unit: unit.id,
+      root: {
+        kind: 'root',
+        range: { start: unit.node.start, end: unit.node.end },
+        size: 0,
+        blocks: [],
+        children: [],
+      },
+    };
+    const plan = runPlanPasses(parsed, ownership, empty);
+    if (plan.root.blocks.length > 0 || plan.root.children.length > 0) {
+      plans.push(plan);
+    }
+    units.push({ name: unit.name, compiled: true });
+  }
+
+  // Phase 5: emit. Nothing is written when no unit has a plan.
+  if (plans.length === 0) {
+    return { code, map: null, diagnostics, units };
+  }
+  const result = emit(
+    { code, program: parsed.program, bindings: parsed.bindings, plans },
+    { useRef: preset.runtime.useRef, filename: options.filename, sourceMap: options.sourceMap },
+  );
+  return { code: result.code, map: result.map, diagnostics, units };
 }

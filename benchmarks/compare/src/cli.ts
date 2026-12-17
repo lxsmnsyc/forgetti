@@ -3,8 +3,9 @@ import { formatChecks, runGate } from './gate.ts';
 import { formatCompileTable, formatDifferences, formatRuntimeTable } from './report.ts';
 import { COMPILERS, type Compiler } from './types.ts';
 
-const USAGE = `Usage: node src/cli.ts <table|gate> [--set <name>]... [--compiler <name>]... [--case <name>]... [--clean <set>]
+const USAGE = `Usage: node src/cli.ts <table|gate> [--set <name>]... [--compiler <name>]... [--case <name>]... [--clean <set>] [--timeout <ms>]
 Sets are comma separated or repeated. The default set is base.
+A cell that runs longer than --timeout (default 10000 ms) is reported as a timeout difference.
 The gate also checks the clean set alone, heldout3 unless --clean names another.`;
 
 function readList(args: string[], flag: string): string[] {
@@ -37,6 +38,10 @@ async function main(): Promise<number> {
     }
   }
   const chosen = sets.length > 0 ? sets : ['base'];
+  const timeout = readList(args, '--timeout');
+  if (timeout[0] !== undefined && !(Number(timeout[0]) > 0)) {
+    throw new Error('--timeout needs a number of milliseconds above 0');
+  }
 
   // The uncompiled run is always needed as the reference.
   const selected: Compiler[] = ['plain'];
@@ -50,6 +55,7 @@ async function main(): Promise<number> {
     sets: chosen,
     compilers: compilers.length > 0 ? selected : undefined,
     only: only.length > 0 ? only : undefined,
+    timeoutMs: timeout[0] === undefined ? undefined : Number(timeout[0]),
   });
 
   if (command === 'table') {

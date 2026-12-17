@@ -1,76 +1,41 @@
-function isEqual(a: unknown, b: unknown): boolean {
-  return a === b || (a !== a && b !== b);
+/** Marks an unwritten slot. A slot holding `EMPTY` is never a hit. */
+export const EMPTY: unique symbol = Symbol('empty');
+
+function createSlots(size: number): unknown[] {
+  return Array<unknown>(size).fill(EMPTY);
 }
 
-export function $$equals(cache: unknown[], index: number, b: unknown): boolean {
-  return index in cache && isEqual(cache[index], b);
+/** Root cache of one component or hook. `useRef` is the preset's hook, so React and Preact share this code. */
+export function useCache(useRef: <T>(initial: T) => { current: T }, size: number): unknown[] {
+  const ref = useRef<unknown[] | null>(null);
+  // `||=` stays: at the es2018 target `??=` costs 19 bytes, and the ref holds null or an array.
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing
+  return (ref.current ||= createSlots(size));
 }
 
-export interface Ref<T> {
-  current: T;
-}
-export type RefHook = <T>(callback: T) => Ref<T>;
-
-export function $$ref(hook: RefHook, size: number): unknown[] {
-  const ref = hook<unknown[] | undefined>(undefined);
-  ref.current ??= new Array<unknown>(size);
-  return ref.current;
+/** Child cache stored at `parent[index]`, created with `size` empty slots on first use. */
+export function branch(parent: unknown[], index: number, size: number): unknown[] {
+  const stored: unknown = parent[index];
+  return Array.isArray(stored) ? stored : (parent[index] = createSlots(size));
 }
 
-export type MemoHook = <T>(callback: () => T, dependencies: unknown[]) => T;
-
-const EMPTY_ARRAY: never[] = [];
-
-export function $$cache(hook: MemoHook, size: number): unknown[] {
-  return hook(() => new Array<unknown>(size), EMPTY_ARRAY);
-}
-
-export function $$branch(parent: unknown[], index: number, size: number): unknown[] {
-  // A branch slot holds either nothing yet or the branch's own cache.
-  const current = parent[index];
-  if (Array.isArray(current)) {
-    return current;
-  }
-  const created = new Array<unknown>(size);
-  parent[index] = created;
-  return created;
-}
-
-export interface MemoProps {
-  v: unknown[];
-}
-
-function arePropsEqual(prev: MemoProps, next: MemoProps): boolean {
-  for (let i = 0, len = prev.v.length; i < len; i++) {
-    if (!isEqual(prev.v[i], next.v[i])) {
-      return false;
+/**
+ * Returns the array at `cache[index]` when it has the same length and `Object.is`-equal
+ * elements as `next`. Otherwise stores `next` and returns it.
+ */
+export function keep<T extends unknown[]>(cache: unknown[], index: number, next: T): T {
+  const stored: unknown = cache[index];
+  let position = next.length;
+  if (Array.isArray(stored) && stored.length === position) {
+    // Walk down from the end. `position` is -1 once every element matched.
+    while (position-- > 0 && Object.is(stored[position], next[position])) {
+      // The condition does the work.
+    }
+    if (position < 0) {
+      // `stored` is a former `next`, so it has the same shape as `T`.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      return stored as T;
     }
   }
-  return true;
-}
-
-interface MemoComponent {
-  (props: MemoProps): unknown;
-  displayName: string;
-}
-
-export type MemoFunction = (
-  Component: MemoComponent,
-  arePropsEqual: (prev: MemoProps, next: MemoProps) => boolean,
-) => MemoComponent;
-
-export function $$memo(
-  memoFunc: MemoFunction,
-  name: string,
-  render: (values: unknown[]) => unknown,
-): MemoComponent {
-  const OriginalComponent = (props: MemoProps): unknown => render(props.v);
-  if (import.meta.env.DEV) {
-    OriginalComponent.displayName = `Forgetti(${name}.render)`;
-  }
-  const Component = memoFunc(OriginalComponent, arePropsEqual);
-  if (import.meta.env.DEV) {
-    Component.displayName = `Forgetti(${name}.template)`;
-  }
-  return Component;
+  return (cache[index] = next);
 }

@@ -41,10 +41,14 @@ export function getStepKey(step: StepResult): string {
 /**
  * Steps where the output differs from the uncompiled output, as `scenario/step` names.
  * A step matches when its HTML and its error are equal. The mount counts as a step.
- * A cell that failed to load reports one `load:` entry.
+ * A cell that failed to load reports one `load:` entry, and one that timed out reports `timeout`.
  */
 export function findDifferences(cell: Cell, plain: Cell): string[] {
   const differences: string[] = [];
+  if (cell.timedOut) {
+    differences.push('timeout');
+    return differences;
+  }
   if (cell.failure !== undefined) {
     differences.push(`load: ${cell.failure}`);
     return differences;

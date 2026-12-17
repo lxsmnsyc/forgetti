@@ -1,0 +1,92 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`units on the base corpus > bailout 1`] = `
+[
+  "Bailout",
+]
+`;
+
+exports[`units on the base corpus > callback 1`] = `
+[
+  "Callback",
+]
+`;
+
+exports[`units on the base corpus > deepprop 1`] = `
+[
+  "DeepProp",
+]
+`;
+
+exports[`units on the base corpus > derived 1`] = `
+[
+  "Derived",
+]
+`;
+
+exports[`units on the base corpus > earlyreturn 1`] = `
+[
+  "EarlyReturn",
+]
+`;
+
+exports[`units on the base corpus > forloop 1`] = `
+[
+  "ForLoop",
+]
+`;
+
+exports[`units on the base corpus > hook 1`] = `
+[
+  "useThing",
+  "HookUser",
+]
+`;
+
+exports[`units on the base corpus > jsxprops 1`] = `
+[
+  "JsxProps",
+]
+`;
+
+exports[`units on the base corpus > map 1`] = `
+[
+  "MapList",
+]
+`;
+
+exports[`units on the base corpus > mutate 1`] = `
+[
+  "Mutate",
+]
+`;
+
+exports[`units on the base corpus > statememo 1`] = `
+[
+  "StateMemo",
+]
+`;
+
+exports[`units on the base corpus > switch 1`] = `
+[
+  "Switch",
+]
+`;
+
+exports[`units on the base corpus > ternary 1`] = `
+[
+  "Ternary",
+]
+`;
+
+exports[`units on the base corpus > trycatch 1`] = `
+[
+  "TryCatch",
+]
+`;
+
+exports[`units on the base corpus > usectx 1`] = `
+[
+  "UseCtx",
+]
+`;

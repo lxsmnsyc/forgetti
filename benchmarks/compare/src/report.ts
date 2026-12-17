@@ -100,6 +100,9 @@ function formatStepCell(cell: Cell | undefined, plain: Cell | undefined, key: st
   if (cell === undefined) {
     return '';
   }
+  if (cell.timedOut) {
+    return 'TIMEOUT';
+  }
   if (cell.failure !== undefined) {
     return 'LOAD ERROR';
   }

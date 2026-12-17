@@ -1,19 +1,17 @@
-import type { Options } from 'forgetti';
-import forgettiBabel from 'forgetti';
+import type { CompileOptions } from 'forgetti';
+import { compile } from 'forgetti';
 import type { Plugin } from 'vite';
 import type { FilterPattern } from '@rollup/pluginutils';
 import { createFilter } from '@rollup/pluginutils';
-import * as babel from '@babel/core';
-import path from 'node:path';
 
 export interface ForgettiPluginFilter {
   include?: FilterPattern;
   exclude?: FilterPattern;
 }
 
-export interface ForgettiPluginOptions extends Options {
+export interface ForgettiPluginOptions {
+  preset: CompileOptions['preset'];
   filter?: ForgettiPluginFilter;
-  babel?: babel.TransformOptions;
 }
 
 // From: https://github.com/bluwy/whyframe/blob/master/packages/jsx/src/index.js#L27-L37
@@ -65,38 +63,21 @@ export default function forgettiPlugin(
         'vite:preact-jsx',
       ]);
     },
-    async transform(code, id) {
-      if (filter(id)) {
-        const pluginOption = [forgettiBabel, { preset }];
-        const plugins: NonNullable<NonNullable<babel.TransformOptions['parserOpts']>['plugins']> = [
-          'jsx',
-        ];
-        if (/\.[mc]?tsx?$/i.test(id)) {
-          plugins.push('typescript');
-        }
-        const result = await babel.transformAsync(code, {
-          ...options.babel,
-          plugins: [pluginOption, ...(options.babel?.plugins ?? [])],
-          parserOpts: {
-            ...options.babel?.parserOpts,
-            plugins: [...(options.babel?.parserOpts?.plugins ?? []), ...plugins],
-          },
-          filename: path.basename(id),
-          ast: false,
-          sourceMaps: true,
-          configFile: false,
-          babelrc: false,
-          sourceFileName: id,
-        });
-
-        if (result) {
-          return {
-            code: result.code ?? '',
-            map: result.map,
-          };
-        }
+    transform(code, id) {
+      // The query goes first: the filter globs and the compiler's parser language both
+      // read the file extension.
+      const [filename] = id.split('?');
+      if (!filter(filename)) {
+        return undefined;
       }
-      return undefined;
+
+      const result = compile(code, { preset, filename, sourceMap: true });
+
+      // A module with nothing to cache comes back unchanged and with no map.
+      if (!result.map) {
+        return undefined;
+      }
+      return { code: result.code, map: result.map };
     },
   };
 

@@ -1,12 +1,15 @@
 import { defineConfig } from 'vite';
-import preact from '@preact/preset-vite';
 import forgettiPlugin from 'vite-plugin-forgetti';
 
 export default defineConfig({
+  // Vite transforms JSX with the automatic runtime from `preact`.
+  oxc: {
+    jsx: {
+      runtime: 'automatic',
+      importSource: 'preact',
+    },
+  },
   plugins: [
-    preact({
-      prefreshEnabled: true,
-    }),
     forgettiPlugin({
       preset: 'preact',
       filter: {

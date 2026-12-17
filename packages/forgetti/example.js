@@ -1,20 +1,7 @@
-import * as babel from '@babel/core';
-import plugin from 'forgetti';
+import { compile } from 'forgetti';
 import { readFile } from 'node:fs/promises';
 
-const options = {
-  preset: 'react',
-};
+const code = await readFile('./input.js', 'utf-8');
+const result = compile(code, { preset: 'react', filename: 'input.jsx' });
 
-async function compile(code) {
-  const result = await babel.transformAsync(code, {
-    plugins: [[plugin, options]],
-    parserOpts: {
-      plugins: ['jsx'],
-    },
-  });
-
-  return result?.code ?? '';
-}
-
-console.log(await compile(await readFile('./input.js', 'utf-8')));
+console.log(result.code);
