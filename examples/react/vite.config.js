@@ -4,9 +4,7 @@ import forgettiPlugin from 'vite-plugin-forgetti';
 
 export default defineConfig({
   plugins: [
-    react({
-      fastRefresh: false,
-    }),
+    react(),
     forgettiPlugin({
       preset: 'react',
       filter: {

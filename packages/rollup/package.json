@@ -3,7 +3,6 @@
   "version": "0.8.5",
   "description": "Solve your hook spaghetti. Inspired by React Forget",
   "keywords": [
-    "babel",
     "compiler",
     "memoization",
     "preact",
@@ -48,25 +47,25 @@
   "scripts": {
     "prepublishOnly": "pnpm build",
     "build": "tsdown",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@babel/core": "^7.23.7",
     "@rollup/pluginutils": "^5.0.5"
   },
   "devDependencies": {
-    "@types/babel__core": "^7.20.5",
     "@types/node": "^26.6.6",
     "forgetti": "workspace:*",
     "rollup": "^3.15.0",
     "tsdown": "^0.23.7",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
   },
   "peerDependencies": {
-    "forgetti": "^0.8",
+    "forgetti": "^0.9.0",
     "rollup": "^3"
   },
   "engines": {
-    "node": ">=10"
+    "node": ">=20"
   }
 }

@@ -1,7 +1,11 @@
-function Example(props) {
+import { useState } from 'react';
+
+export function Greeting(props) {
+  const [count, setCount] = useState(0);
+  const message = `${props.greeting}, ${props.receiver}!`;
   return (
-    <styled.H1>
-      {props.greeting}, {props.receiver}!
-    </styled.H1>
+    <button type="button" title={message} onClick={() => setCount(count + 1)}>
+      {message} ({count})
+    </button>
   );
 }
