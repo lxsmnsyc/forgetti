@@ -1,7 +1,8 @@
 ---
 id: runtime-test-speed
 title: Cut the runtime test matrix time
-status: active
+status: done
+spent: 88889
 priority: should
 type: chore
 milestone: sound-baseline
@@ -33,6 +34,6 @@ depends_on:
 
 ## Acceptance
 
-- [ ] `pnpm --filter forgetti test` takes under 40 s on this machine (print before and after in the outcome).
-- [ ] Every scenario and matrix row from `runtime` still runs, and `expectReached` still passes on both renderers.
-- [ ] No test needs a timeout above 60 s.
+- [x] `pnpm --filter forgetti test` takes under 40 s on this machine (print before and after in the outcome).
+- [x] Every scenario and matrix row from `runtime` still runs, and `expectReached` still passes on both renderers.
+- [x] No test needs a timeout above 60 s.
