@@ -15,6 +15,9 @@ depends_on:
   - on: docs
     kind: hard
     why: docs ship with the release
+  - on: drop-babel
+    kind: hard
+    why: the maintainer wants Babel gone before 0.9.0 ships
 ---
 
 # Release the new compiler
