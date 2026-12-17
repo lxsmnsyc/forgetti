@@ -1,491 +1,510 @@
-# Optimizations
+---
+title: How forgetti compiles a component
+type: concept
+---
 
-## Requirements
+# How forgetti compiles a component
 
-Forgetti only optimizes component functions (if it is valid based on the component name regex), component functions in HOC (based on HOC imports) and hook functions.
+forgetti rewrites each component and hook so that a value is computed again only when one of its inputs changed. Otherwise it returns the value from the last render. This page shows what the compiler does with your code, phase by phase, with the output for each case. It describes forgetti 0.9.
 
-## Steps
+<!-- forgetti: react -->
 
-Forgetti performs the following optimization steps:
-
-- Pre-inlining (folding)
-  - Expressions that can be inlined are inlined. This allows Forgetti to know the best optimization possible. Currently this only covers variable declarations.
-- Simplification
-  - Unreachable expressions are removed.
-  - Truthy/falsy values are simplified
-- Expanding (unfolding)
-  - Assignment expressions and hook calls are moved to the nearest block.
-- JSX Optimization
-  - If the preset has `runtime.memo` defined, Forgetti generates hidden components that are memoized, then JSX expressions are moved into that component.
-- Memoization
-  - The core process
-- Post-inlining
-  - The memoization step may generate unnecessary amount of variables. This process helps so that the amount of declarations are reduced.
-
-## Memoization
-
-### Constants
-
-If an expression has zero dependencies, it is memoized as a constant value. This behavior is similar to a lazy useRef.
-
-```js
-function Example() {
-  const value = [1, 2, 3, 4];
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-function Example() {
-  let _cache = _$$cache(_useRef, 1);
-  const value = 0 in _cache ? _cache[0] : (_cache[0] = [1, 2, 3, 4]);
+```jsx
+export function Price({ amount, currency }) {
+  const formatted = new Intl.NumberFormat('en', { style: 'currency', currency }).format(amount);
+  return <span>{formatted}</span>;
 }
 ```
 
-Complex expressions that are entirely constant are cached as one.
+<!-- forgetti: output -->
 
-```js
-function Example() {
-  const greeting = getGreeting();
-  const receiver = getReceiver();
-  const message = `${greeting}, ${receiver}`;
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-function Example() {
-  let _cache = _$$cache(_useRef, 1);
-  const message = 0 in _cache ? _cache[0] : (_cache[0] = `${getGreeting()}, ${getReceiver()}`);
-}
-```
-
-### Dependencies and Dependent values
-
-A dependency is a memoized form of reference. Forgetti memoizes these values to mark if the dependency value has changed. Aside the memoization step, a variable for checking the condition is also yielded.
-
-If an expression has one or more dependencies, the condition yielded by the dependencies is combined, which makes the dependent value yield the combined condition as its own conditon. If the condition is falsy, the dependent value produces a new value for its own. This process is similar to `useMemo` but without having to rely on dependency lists.
-
-```js
-function Example(props) {
-  const message = `${props.greeting}, ${props.message}`;
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 6),
-    _equals = _$$equals(_cache, 0, props),
-    _value = _equals ? _cache[0] : (_cache[0] = props),
-    _value2 = _equals ? _cache[1] : (_cache[1] = _value.greeting),
-    _equals2 = _$$equals(_cache, 2, _value2),
-    _value3 = _equals2 ? _cache[2] : (_cache[2] = _value2),
-    _value4 = _equals ? _cache[3] : (_cache[3] = _value.message),
-    _equals3 = _$$equals(_cache, 4, _value4),
-    _value5 = _equals3 ? _cache[4] : (_cache[4] = _value4);
-  const message = _equals2 && _equals3 ? _cache[5] : (_cache[5] = `${_value3}, ${_value5}`);
-}
-```
-
-### Hooks
-
-Hooks have their own optimization step so that the expression would be consistent between function calls.
-
-#### `ref`
-
-A hook defined as a `ref` must resemble React's `useRef`
-
-```js
+```jsx
+import { useCache } from 'forgetti/runtime';
 import { useRef } from 'react';
-
-function Example(props) {
-  const example = useRef(initialValue);
+export function Price({ amount, currency }) {
+  const $ = useCache(useRef, 5);
+  if (!Object.is($[0], currency) || !Object.is($[1], amount)) {
+    $[2] = new Intl.NumberFormat('en', { style: 'currency', currency }).format(amount);
+    $[0] = currency;
+    $[1] = amount;
+  }
+  const formatted = $[2];
+  if (!Object.is($[3], formatted)) {
+    $[4] = <span>{formatted}</span>;
+    $[3] = formatted;
+  }
+  return $[4];
 }
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
+```
+
+The component keeps one array of slots per instance, from `useCache`. Each cached value sits next to the inputs it was computed from. On the next render, forgetti compares each input with `Object.is` and reuses the stored value when they are all equal. `<span>` is the same element while `formatted` is unchanged, so React and Preact skip re-rendering it.
+
+Every example on this page is compiled by `packages/forgetti/test/docs/examples.test.ts`, so the output shown is the output you get.
+
+## What forgetti compiles
+
+forgetti compiles units. A unit is a component or a hook defined at the top level of a module.
+
+- **Components**: a function whose name matches the preset's component filter, `^[A-Z]` in the built-in presets. Function declarations, `const` functions and arrows, and functions passed to `memo` and `forwardRef` count.
+- **Hooks**: a function whose name matches the hook filter, `^use[A-Z0-9]` in the built-in presets.
+- **Skipped**: a unit with a `/* @forgetti skip */` comment before it is left as written, with no diagnostic. The comment works before `export function`, and before a statement that wraps the unit in `memo` or `forwardRef`.
+
+Code outside units is not changed, except for the imports forgetti adds.
+
+<!-- forgetti: react -->
+
+```jsx
+/* @forgetti skip */
+export function Debug({ value }) {
+  return <pre>{JSON.stringify(value)}</pre>;
+}
+```
+
+<!-- forgetti: output -->
+
+```jsx
+/* @forgetti skip */
+export function Debug({ value }) {
+  return <pre>{JSON.stringify(value)}</pre>;
+}
+```
+
+## The five phases
+
+`compile()` parses the module once, and only the last phase writes code.
+
+```mermaid
+flowchart LR
+  A[Parse and scope] --> B[Eligibility] --> C[Ownership] --> D[Cache plan] --> E[Emit]
+```
+
+| Phase | What it decides | What you see |
+| --- | --- | --- |
+| 1. Parse and scope | Which functions are units, and what each name refers to | `units` in the result |
+| 2. Eligibility | Whether a unit can be compiled safely | A `Diagnostic`, and the unit left as written |
+| 3. Ownership | Which values are created in this render, and which of them are changed later | Values that are changed later get no slot of their own |
+| 4. Cache plan | Which values get a slot, and which caches are nested | The slot layout of the output |
+| 5. Emit | The code for each slot | The compiled code and its source map |
+
+### 1. Parse and scope
+
+forgetti parses the module with `oxc-parser`. It finds the units, and links each name to its declaration. Later phases can then tell a prop from an import, a module variable or a global.
+
+A syntax error makes `compile()` throw an `Error`. Its message is the parser's first error followed by `(at <offset>)`, where the offset is a UTF-16 index into the input.
+
+### 2. Eligibility
+
+React and Preact assume that a render does not change its props, its state or values that outlive the render. A compiled unit that breaks this rule could return a stale value. forgetti checks each unit first, and leaves a unit that breaks the rule exactly as written. `compile()` returns one `Diagnostic` for it.
+
+<!-- forgetti: react -->
+
+```jsx
+export function Cart({ items }) {
+  items.push({ id: 'gift' });
+  return <p>{items.length} items</p>;
+}
+```
+
+<!-- forgetti: output -->
+
+```jsx
+export function Cart({ items }) {
+  items.push({ id: 'gift' });
+  return <p>{items.length} items</p>;
+}
+```
+
+<!-- forgetti: diagnostics -->
+
+```json
+[
+  {
+    "unit": "Cart",
+    "reason": "mutates-props",
+    "start": 36,
+    "end": 62,
+    "message": "component Cart mutates props through `items`"
+  }
+]
+```
+
+A hook called in a branch, in a loop or after an early return is a bailout too, because the hook order can change between renders.
+
+<!-- forgetti: react -->
+
+```jsx
+import { useState } from 'react';
+
+export function Panel({ open }) {
+  if (open) {
+    const [tab, setTab] = useState(0);
+    return <p onClick={() => setTab(tab + 1)}>{tab}</p>;
+  }
+  return null;
+}
+```
+
+<!-- forgetti: diagnostics -->
+
+```json
+[
+  {
+    "unit": "Panel",
+    "reason": "conditional-hook",
+    "start": 109,
+    "end": 120,
+    "message": "useState is called in a branch or loop, so the hook order can change between renders"
+  }
+]
+```
+
+The plugins do not print diagnostics. Call `compile()` yourself to read them. The [configuration reference](./configuration.md#diagnostic) lists every reason.
+
+### 3. Ownership
+
+A value created in this render, such as an array or object literal, is fresh. forgetti puts a fresh value and every value that shares it into one group. A group that is changed after it is created, such as an array that is sorted in place, never gets a slot of its own. The code that reads it is cached on the inputs the group was built from.
+
+<!-- forgetti: react -->
+
+```jsx
+export function Tags({ tags }) {
+  const sorted = [...tags];
+  sorted.sort();
+  return <p>{sorted.join(', ')}</p>;
+}
+```
+
+<!-- forgetti: output -->
+
+```jsx
+import { useCache } from 'forgetti/runtime';
 import { useRef } from 'react';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 1);
-  const example =
-    0 in _cache
-      ? _cache[0]
-      : (_cache[0] = {
-          current: initialValue,
-        });
-}
-```
-
-#### `memo`
-
-A hook defined as a `memo` must resemble React's `useMemo`. `memo` optimization might be similar to the optimization step for dependent values except that `memo` allows you to handpick which value it needs to be dependent on.
-
-```js
-import { useMemo } from 'react';
-
-function Example(props) {
-  const dependencyA = getA(props);
-  const dependencyB = getB(props);
-  const value = useMemo(() => getValue(dependencyA, dependencyB), [dependencyB]);
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-import { useMemo } from 'react';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 8),
-    _value = 0 in _cache ? _cache[0] : (_cache[0] = getA),
-    _equals = _$$equals(_cache, 1, props),
-    _value2 = _equals ? _cache[1] : (_cache[1] = props);
-  const dependencyA = _equals ? _cache[2] : (_cache[2] = _value(_value2));
-  let _value4 = 3 in _cache ? _cache[3] : (_cache[3] = getB);
-  const dependencyB = _equals ? _cache[4] : (_cache[4] = _value4(_value2));
-  let _equals2 = _$$equals(_cache, 5, dependencyB),
-    _value6 = _equals2 ? _cache[5] : (_cache[5] = dependencyB),
-    _value7 = _equals2 ? _cache[6] : (_cache[6] = [_value6]);
-  const value = _equals2 ? _cache[7] : (_cache[7] = (() => getValue(dependencyA, dependencyB))());
-}
-```
-
-#### `callback`
-
-A hook defined as a `callback` must resemble React's `callback`. `callback` optimization might be similar to the function expression optimization step except that `callback` allows you to handpick which value it needs to be dependent on.
-
-```js
-import { useCallback } from 'react';
-
-function Example(props) {
-  const dependencyA = getA(props);
-  const dependencyB = getB(props);
-  const value = useCallback(() => getValue(dependencyA, dependencyB), [dependencyB]);
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-import { useCallback } from 'react';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 8),
-    _value = 0 in _cache ? _cache[0] : (_cache[0] = getA),
-    _equals = _$$equals(_cache, 1, props),
-    _value2 = _equals ? _cache[1] : (_cache[1] = props);
-  const dependencyA = _equals ? _cache[2] : (_cache[2] = _value(_value2));
-  let _value4 = 3 in _cache ? _cache[3] : (_cache[3] = getB);
-  const dependencyB = _equals ? _cache[4] : (_cache[4] = _value4(_value2));
-  let _equals2 = _$$equals(_cache, 5, dependencyB),
-    _value6 = _equals2 ? _cache[5] : (_cache[5] = dependencyB),
-    _value7 = _equals2 ? _cache[6] : (_cache[6] = [_value6]);
-  const value = _equals2 ? _cache[7] : (_cache[7] = () => getValue(dependencyA, dependencyB));
-}
-```
-
-#### `effect`
-
-A hook defined as an `effect` must resemble React's `useEffect`. This optimization step only memoizes the dependency list so that React (or the target library) only has to compare one item instead of N items.
-
-```js
-import { useEffect } from 'react';
-
-function Example(props) {
-  useEffect(() => {
-    getValue(props.a, props.b, props.c);
-  }, [props.a, props.b, props.c]);
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-import { useEffect } from 'react';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 9),
-    _equals = _$$equals(_cache, 0, props),
-    _value = _equals ? _cache[0] : (_cache[0] = props),
-    _value2 = _equals ? _cache[1] : (_cache[1] = _value.a),
-    _equals2 = _$$equals(_cache, 2, _value2),
-    _value3 = _equals2 ? _cache[2] : (_cache[2] = _value2),
-    _value4 = _equals ? _cache[3] : (_cache[3] = _value.b),
-    _equals3 = _$$equals(_cache, 4, _value4),
-    _value5 = _equals3 ? _cache[4] : (_cache[4] = _value4),
-    _value6 = _equals ? _cache[5] : (_cache[5] = _value.c),
-    _equals4 = _$$equals(_cache, 6, _value6),
-    _value7 = _equals4 ? _cache[6] : (_cache[6] = _value6),
-    _hoisted = useEffect(() => {
-      getValue(props.a, props.b, props.c);
-    }, [_equals2 && _equals3 && _equals4 ? _cache[7] : (_cache[7] = [_value3, _value5, _value7])]);
-  _$$equals(_cache, 8, _hoisted) ? _cache[8] : (_cache[8] = _hoisted);
-}
-```
-
-### Expressions
-
-All expressions are covered with the exception of the following:
-
-- `this`
-- `super`
-- `import`
-- `import.meta`
-- class expressions
-- `yield`
-- `await`
-- `++` and `--`
-- [function bind](https://github.com/tc39/proposal-bind-operator)
-- [do expressions](https://github.com/tc39/proposal-do-expressions)
-- [pipeline operators](https://github.com/tc39/proposal-pipeline-operator/wiki#overview-of-previous-proposals)
-- [module expressions](https://github.com/tc39/proposal-module-expressions)
-
-#### Functions and arrows
-
-The optimization step is basically an auto-memoized callback. It will only change if the values it is using has changed.
-
-```js
-function Example(props) {
-  const callback = () => {
-    console.log(props.message);
-  };
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 2),
-    _equals = _$$equals(_cache, 0, props),
-    _value = _equals ? _cache[0] : (_cache[0] = props);
-  const callback = _equals
-    ? _cache[1]
-    : (_cache[1] = () => {
-        console.log(props.message);
-      });
-}
-```
-
-#### Conditional/Ternary expressions
-
-Forgetti expands conditional expressions into an if-statement.
-
-```js
-function Example(props) {
-  const value = props.condition ? props.left : props.right;
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$branch as _$$branch } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 4),
-    _equals = _$$equals(_cache, 0, props),
-    _value2 = _equals ? _cache[0] : (_cache[0] = props),
-    _value;
-  if (_equals ? _cache[1] : (_cache[1] = _value2.condition)) {
-    let _cache2 = _$$branch(_cache, 2, 2),
-      _equals2 = _$$equals(_cache2, 0, props),
-      _value4 = _equals2 ? _cache2[0] : (_cache2[0] = props);
-    _value = _equals2 ? _cache2[1] : (_cache2[1] = _value4.left);
-  } else {
-    let _cache3 = _$$branch(_cache, 3, 2),
-      _equals3 = _$$equals(_cache3, 0, props),
-      _value6 = _equals3 ? _cache3[0] : (_cache3[0] = props);
-    _value = _equals3 ? _cache3[1] : (_cache3[1] = _value6.right);
+export function Tags({ tags }) {
+  const $ = useCache(useRef, 2);
+  const sorted = [...tags];
+  sorted.sort();
+  if (!Object.is($[0], tags)) {
+    $[1] = <p>{sorted.join(', ')}</p>;
+    $[0] = tags;
   }
-  const value = _value;
+  return $[1];
 }
 ```
 
-#### Logical expressions
+`sorted` is copied and sorted on every render, as in the source. The `<p>` element is reused while `tags` is the same array.
 
-Almost same process as ternaries, this is to allow short-circuiting while also generating branched caching.
+A closure that captures a value that can still change, and that leaves the unit before the value stops changing, makes the unit bail out with `escaping-closure`.
 
-```js
-function Example(props) {
-  const value = props.condition ?? props.right;
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$branch as _$$branch } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 3),
-    _equals = _$$equals(_cache, 0, props),
-    _value2 = _equals ? _cache[0] : (_cache[0] = props),
-    _value3 = _equals ? _cache[1] : (_cache[1] = _value2.condition),
-    _value;
-  if (_value3 == null) {
-    let _cache2 = _$$branch(_cache, 2, 2),
-      _equals2 = _$$equals(_cache2, 0, props),
-      _value4 = _equals2 ? _cache2[0] : (_cache2[0] = props);
-    _value = _equals2 ? _cache2[1] : (_cache2[1] = _value4.right);
-  } else _value = _value3;
-  const value = _value;
+### 4. Cache plan
+
+The planner decides which values get a slot and how the slots are laid out.
+
+#### Values with the same inputs share one check
+
+forgetti groups values by the inputs they read. Values with the same inputs share one comparison. A value cheaper than a comparison, such as `props.name`, gets no slot.
+
+<!-- forgetti: react -->
+
+```jsx
+import { useState } from 'react';
+
+export function useToggle(initial) {
+  const [on, setOn] = useState(initial);
+  const toggle = () => setOn((value) => !value);
+  return [on, toggle];
 }
 ```
 
-### Statements
+<!-- forgetti: output -->
 
-The following statements are optimized:
+```jsx
+import { useCache } from 'forgetti/runtime';
+import { useRef } from 'react';
+import { useState } from 'react';
 
-- expression statements
-- variable declaration
-- `return` statements
-- `throw` statements
-- block statements
-- `if-else` statements
-- `for` statements
-- `while` and `do-while` statements
-- `switch-case` statements
-- `try-catch-finally` statements
-- labeled statements
-
-### Branched Caching
-
-When a branched statement (a statement with multiple paths) is detected, `forgetti` generates a branched cache from a parent cache (by default, the root cache).
-
-Example with an `if-statement`:
-
-```js
-function Example(props) {
-  if (props.type === 'a') {
-    return examples.a(props.value);
-  } else {
-    return examples.b(props.value);
+export function useToggle(initial) {
+  const $ = useCache(useRef, 5);
+  const [on, setOn] = useState(initial);
+  if (!Object.is($[0], setOn)) {
+    $[1] = () => setOn((value) => !value);
+    $[0] = setOn;
   }
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$branch as _$$branch } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 6),
-    _equals = _$$equals(_cache, 0, props),
-    _value = _equals ? _cache[0] : (_cache[0] = props),
-    _value2 = _equals ? _cache[1] : (_cache[1] = _value.type),
-    _equals2 = _$$equals(_cache, 2, _value2),
-    _value3 = _equals2 ? _cache[2] : (_cache[2] = _value2);
-  if (_equals2 ? _cache[3] : (_cache[3] = _value3 === 'a')) {
-    let _cache2 = _$$branch(_cache, 4, 4),
-      _equals3 = _$$equals(_cache2, 0, props),
-      _value5 = _equals3 ? _cache2[0] : (_cache2[0] = props),
-      _value6 = _equals3 ? _cache2[1] : (_cache2[1] = _value5.value),
-      _equals4 = _$$equals(_cache2, 2, _value6),
-      _value7 = _equals4 ? _cache2[2] : (_cache2[2] = _value6);
-    return _equals4 ? _cache2[3] : (_cache2[3] = examples.a(_value7));
-  } else {
-    let _cache3 = _$$branch(_cache, 5, 4),
-      _equals5 = _$$equals(_cache3, 0, props),
-      _value9 = _equals5 ? _cache3[0] : (_cache3[0] = props),
-      _value10 = _equals5 ? _cache3[1] : (_cache3[1] = _value9.value),
-      _equals6 = _$$equals(_cache3, 2, _value10),
-      _value11 = _equals6 ? _cache3[2] : (_cache3[2] = _value10);
-    return _equals6 ? _cache3[3] : (_cache3[3] = examples.b(_value11));
+  const toggle = $[1];
+  if (!Object.is($[2], on) || !Object.is($[3], toggle)) {
+    $[4] = [on, toggle];
+    $[2] = on;
+    $[3] = toggle;
   }
+  return $[4];
 }
 ```
 
-> [!NOTE]
-> Nested branches are also supported.
+`toggle` keeps one identity while `setOn` is the same, and the returned array keeps one identity while `on` and `toggle` are the same. A component that passes `toggle` to a memoized child does not re-render it.
 
-List of supported branch statements:
+#### A value with no inputs is computed once
 
-- `if-else`
-- `try-catch-finally`
-- `switch-case`
-- block statements
-- labeled statements
+<!-- forgetti: react -->
 
-> [!NOTE]
-> Branched statements are usually illegal in a hook-based system (like React), but a `memo` or `callback` call inside the branches are allowed.
-
-#### Loops
-
-Loops are a bit different than normal branches because normal branches are static in size: the amount of branches does not change. Loops are dynamic in branches, it can re-evaluate as many times as the condition is met, so there's an extra step being done. `forgetti` generates the branch cache outside of the loop, and also another variable to track its size. This variable is used to index the inner branch cache that is generated inside the loop.
-
-```js
-function Example(props) {
-  for (const x in props.arr) {
-    console.log(x);
-  }
-}
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$branch as _$$branch } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-function Example(props) {
-  let _cache = _$$cache(_useRef, 3),
-    _equals = _$$equals(_cache, 0, props),
-    _value = _equals ? _cache[0] : (_cache[0] = props),
-    _value2 = _equals ? _cache[1] : (_cache[1] = _value.arr),
-    _cache2 = _$$branch(_cache, 2, 0),
-    _id = 0;
-  for (const x in _value2) {
-    let _loop = _$$branch(_cache2, _id++, 2),
-      _equals2 = _$$equals(_loop, 0, x),
-      _value3 = _equals2 ? _loop[0] : (_loop[0] = x);
-    _equals2 ? _loop[1] : (_loop[1] = console.log(_value3));
-  }
-}
-```
-
-List of supported loop statements:
-
-- `for`
-- `for-of`
-- `for-in`
-- `while`
-- `do-while`
-
-## JSX
-
-If the preset has `optimizeJSX` enabled, JSX expressions are moved into a hidden memoized component.
-
-```js
-function Example(props) {
+```jsx
+export function Footer() {
+  const links = [{ href: '/about', label: 'About' }];
   return (
-    <h1>
-      {props.greeting}, {props.receiver}!
-    </h1>
+    <nav>
+      {links.map((link) => (
+        <a key={link.href} href={link.href}>
+          {link.label}
+        </a>
+      ))}
+    </nav>
   );
 }
-// Compiles into
-import { useRef as _useRef } from 'react';
-import { $$cache as _$$cache } from 'forgetti/runtime';
-import { $$equals as _$$equals } from 'forgetti/runtime';
-import { memo as _memo } from 'react';
-import { $$memo as _$$memo } from 'forgetti/runtime';
-const _Memo = _$$memo(_memo, (_values) => (
-  <h1>
-    {_values[0]}, {_values[1]}!
-  </h1>
-));
-function Example(props) {
-  let _cache = _$$cache(_useRef, 8),
-    _equals = _$$equals(_cache, 0, props),
-    _value = _equals ? _cache[0] : (_cache[0] = props),
-    _value2 = _equals ? _cache[1] : (_cache[1] = _value.greeting),
-    _equals2 = _$$equals(_cache, 2, _value2),
-    _value3 = _equals2 ? _cache[2] : (_cache[2] = _value2),
-    _value4 = _equals ? _cache[3] : (_cache[3] = _value.receiver),
-    _equals3 = _$$equals(_cache, 4, _value4),
-    _value5 = _equals3 ? _cache[4] : (_cache[4] = _value4),
-    _value6 = _equals2 && _equals3 ? _cache[5] : (_cache[5] = [_value3, _value5]),
-    _equals5 = _$$equals(_cache, 6, _value6),
-    _value7 = _equals5 ? _cache[6] : (_cache[6] = _value6);
-  return _equals5 ? _cache[7] : (_cache[7] = /*@forgetti skip*/ <_Memo v={_value7} />);
+```
+
+<!-- forgetti: output -->
+
+```jsx
+import { useCache, branch, EMPTY, keep } from 'forgetti/runtime';
+import { useRef } from 'react';
+export function Footer() {
+  const $ = useCache(useRef, 5);
+  if ($[0] === EMPTY) {
+    $[0] = [{ href: '/about', label: 'About' }];
+  }
+  const links = $[0];
+  keep(
+    $,
+    3,
+    links.map((link, i) => {
+      const $1r = branch($, 4, 0),
+        $1 = branch($1r, i, 2);
+      if (!Object.is($1[0], link)) {
+        $1[1] = (
+          <a key={link.href} href={link.href}>
+            {link.label}
+          </a>
+        );
+        $1[0] = link;
+      }
+      return $1[1];
+    }),
+  );
+  if (!Object.is($[1], $[3])) {
+    $[2] = <nav>{$[3]}</nav>;
+    $[1] = $[3];
+  }
+  return $[2];
 }
 ```
 
-> [!NOTE]
-> You can use `/* @forgetti skip */` just before the JSX if you want to opt-out of this feature.
+A slot that was never written holds `EMPTY`, a symbol from `forgetti/runtime`, so `undefined` and `null` can be cached like any other value.
 
-## `/* @forgetti skip */`
+#### Each branch gets its own cache
 
-To disable optimization for an specific component, you can include the comment `/* @forgetti skip */` before the component.
+Each branch of an `if`, a `switch` and a ternary gets a child cache, created the first time the branch runs. A branch that is not taken keeps its slots, so switching back reuses its values.
 
-```js
-/* @forgetti skip */
-function UnoptimizedComponent(props) {
-  return <h1 className={props.className}>{props.children}</h1>;
+<!-- forgetti: react -->
+
+```jsx
+export function Status({ user }) {
+  if (!user) {
+    return <p>Signed out</p>;
+  }
+  return <p>Signed in as {user.name}</p>;
 }
 ```
+
+<!-- forgetti: output -->
+
+```jsx
+import { useCache, branch, EMPTY } from 'forgetti/runtime';
+import { useRef } from 'react';
+export function Status({ user }) {
+  const $ = useCache(useRef, 3);
+  if (!user) {
+    const $1 = branch($, 2, 1);
+    if ($1[0] === EMPTY) {
+      $1[0] = <p>Signed out</p>;
+    }
+    return $1[0];
+  }
+  if (!Object.is($[0], user)) {
+    $[1] = <p>Signed in as {user.name}</p>;
+    $[0] = user;
+  }
+  return $[1];
+}
+```
+
+A returned ternary is split into an `if`, so each side is cached on its own inputs.
+
+<!-- forgetti: react -->
+
+```jsx
+export function Badge({ online, name }) {
+  return online ? <b>{name}</b> : <i>{name}</i>;
+}
+```
+
+<!-- forgetti: output -->
+
+```jsx
+import { useCache, branch } from 'forgetti/runtime';
+import { useRef } from 'react';
+export function Badge({ online, name }) {
+  const $ = useCache(useRef, 2);
+  if (online) {
+    const $1 = branch($, 0, 2);
+    if (!Object.is($1[0], name)) {
+      $1[1] = <b>{name}</b>;
+      $1[0] = name;
+    }
+    return $1[1];
+  } else {
+    const $2 = branch($, 1, 2);
+    if (!Object.is($2[0], name)) {
+      $2[1] = <i>{name}</i>;
+      $2[0] = name;
+    }
+    return $2[1];
+  }
+}
+```
+
+#### Each list item gets its own cache
+
+Each `.map` call and each loop iteration gets a child cache by position. One changed item rebuilds one row, and the other rows keep their elements. `keep` returns the previous array when every item is the same, so the parent element is reused too.
+
+<!-- forgetti: react -->
+
+```jsx
+export function TodoList({ todos }) {
+  return (
+    <ul>
+      {todos.map((todo) => (
+        <li key={todo.id}>{todo.title}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+<!-- forgetti: output -->
+
+```jsx
+import { useCache, branch, keep } from 'forgetti/runtime';
+import { useRef } from 'react';
+export function TodoList({ todos }) {
+  const $ = useCache(useRef, 4);
+  keep(
+    $,
+    2,
+    todos.map((todo, i) => {
+      const $1r = branch($, 3, 0),
+        $1 = branch($1r, i, 2);
+      if (!Object.is($1[0], todo)) {
+        $1[1] = <li key={todo.id}>{todo.title}</li>;
+        $1[0] = todo;
+      }
+      return $1[1];
+    }),
+  );
+  if (!Object.is($[0], $[2])) {
+    $[1] = <ul>{$[2]}</ul>;
+    $[0] = $[2];
+  }
+  return $[1];
+}
+```
+
+Child caches follow the position, not the `key`. When a list is reordered, rows whose item moved are rebuilt.
+
+#### What never gets a slot
+
+These run on every render, exactly as written:
+
+- **Hook calls**, including `use()`, `useMemo`, `useCallback`, `useEffect` and your own hooks. Their results can be inputs of other slots.
+- **Statements with effects**, such as `console.log(...)` or a call that changes an object.
+- **Reads of hidden state**, such as `Date.now()`, `Math.random()` and `ref.current`.
+
+<!-- forgetti: react -->
+
+```jsx
+import { use } from 'react';
+
+export function Profile({ userPromise }) {
+  const user = use(userPromise);
+  const joined = Date.now() - user.createdAt;
+  console.log('render', user.id);
+  return <h1 title={`${joined} ms`}>{user.name}</h1>;
+}
+```
+
+<!-- forgetti: output -->
+
+```jsx
+import { useCache } from 'forgetti/runtime';
+import { useRef } from 'react';
+import { use } from 'react';
+
+export function Profile({ userPromise }) {
+  const $ = useCache(useRef, 3);
+  const user = use(userPromise);
+  const joined = Date.now() - user.createdAt;
+  console.log('render', user.id);
+  if (!Object.is($[0], joined) || !Object.is($[1], user)) {
+    $[2] = <h1 title={`${joined} ms`}>{user.name}</h1>;
+    $[0] = joined;
+    $[1] = user;
+  }
+  return $[2];
+}
+```
+
+### 5. Emit
+
+forgetti writes the slot code into your source at the original positions with `magic-string`, so the source map points at your code. Every slot has the same shape:
+
+1. Compare each input with the stored one, using `Object.is`.
+2. On any difference, compute the value into the value slot.
+3. Write the inputs after the value is computed.
+
+The inputs are written last. A value that throws while it is computed leaves the slot's old inputs in place, so the next render computes the value again.
+
+The output imports these from `forgetti/runtime`:
+
+| Export | What it does |
+| --- | --- |
+| `useCache(useRef, size)` | The root cache of a unit, created on first render with `size` empty slots. |
+| `branch(parent, index, size)` | The child cache at `parent[index]`, created on first use. |
+| `keep(cache, index, next)` | Returns the stored array when it has the same items as `next`, otherwise stores `next`. |
+| `EMPTY` | The value of a slot that was never written. |
+
+The runtime takes `useRef` as an argument, so the same runtime serves React and Preact. It never imports `react/compiler-runtime`.
+
+A module with no unit to cache is returned unchanged, with `map: null`.
+
+## Changes from 0.8
+
+forgetti 0.9 replaces the 0.8 Babel plugin with a new compiler. The same component compiles to different output.
+
+- **No outlined JSX.** 0.8 moved JSX into generated memo components when the preset had `runtime.memo`. 0.9 caches JSX as element values in the unit's own cache. A preset no longer has `runtime.memo` or `runtime.useMemo`.
+- **No caching of `use()`.** 0.8 cached hook results in slots. 0.9 calls every hook, including `use()`, on every render, in the order you wrote them.
+- **No caching of impure statements.** 0.8 cached any expression with no inputs as a constant, including calls such as `getGreeting()`, and cached expression statements. 0.9 runs statements with effects, and reads of hidden state such as `Date.now()`, on every render.
+- **No rewritten hooks.** 0.8 replaced `useRef`, `useMemo` and `useCallback` with cache slots, and cached effect dependency arrays. 0.9 leaves hook calls as written.
+- **Bailouts.** 0.8 compiled every unit it found, even one that mutates its props. 0.9 leaves such a unit as written and reports a diagnostic. The same holds for a unit that mutates state or hook arguments, or stores a fresh value where it outlives the render.
+- **Runtime.** `$$cache`, `$$equals` and `$$branch` are replaced by `useCache`, `branch`, `keep` and `EMPTY`. The `development` export condition is gone.
+- **Hook filter.** The built-in presets use `^use[A-Z0-9]`, so `use2` is a hook.
+- **No Babel.** forgetti no longer exports a Babel plugin. Tools built on the 0.8 Babel plugin export, such as `forgetti-loader`, stop working on 0.9. The Vite and Rollup plugins call `compile()` and dropped their `babel` option.
+- **Node.js 20 or later.** All packages need Node.js 20 or later.
+
+## Limits
+
+- Child caches of lists follow the position of an item, not its `key`.
+- A unit that bails out is not compiled at all. Its diagnostic names the code to change.
+- forgetti does not support React Server Components. A compiled unit calls `useRef`, which a server component cannot call. Leave server component files out with the plugin's `filter`, or mark the units with `/* @forgetti skip */`.
+
+## Related
+
+- [Configuration reference](./configuration.md): `compile()`, presets and diagnostics.
+- [forgetti package](../packages/forgetti/README.md): install and first use.
+- [Vite plugin](../packages/vite/README.md) and [Rollup plugin](../packages/rollup/README.md).
