@@ -55,6 +55,8 @@ export interface Adapter {
   name: string;
   /** True when the renderer can interrupt a render, so the `interrupt` scenario applies. */
   concurrent: boolean;
+  /** Milliseconds to wait for a suspended or throttled render to settle. */
+  hold: number;
   useRef: <T>(initial: T) => { current: T };
   useState: <T>(initial: T) => [T, (update: (previous: T) => T) => void];
   useMemo: <T>(create: () => T, inputs: unknown[]) => T;
@@ -286,7 +288,7 @@ export async function runScenario(
   } else if (scenario === 'interrupt') {
     // A transition render is interrupted by an urgent update fired during the first slow sibling.
     adapter.mount(el, wrap(adapter.h(App, null)));
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('mount');
     let fired = false;
     hook = () => {
@@ -319,49 +321,49 @@ export async function runScenario(
       );
     }
     adapter.mount(el, wrap(adapter.h(Root, null)));
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('suspended');
     gate.resolve();
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('resolved');
   } else if (scenario === 'update') {
     // Suspends on update, then resolves, or is abandoned for other props.
     adapter.mount(el, wrap(adapter.h(App, null)));
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('mount');
     const p = createGate();
     const q = createGate();
     transition({ a: 2, gate: p });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('t suspended a2');
     transition({ a: 3, gate: null });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('t a3 different props');
     p.resolve();
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('p resolved');
     transition({ a: 4, gate: q });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('t suspended a4');
     transition({ a: 3, gate: null });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('t abandoned back to a3');
     q.resolve();
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('q resolved');
     const r = createGate();
     update({ a: 6, gate: r });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('urgent suspended a6');
     r.resolve();
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('r resolved');
     const t = createGate();
     update({ a: 7, gate: t });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('urgent suspended a7');
     update({ a: 6, gate: null });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('urgent a6 again');
   } else if (scenario === 'throw') {
     // A computation throws on an update, the boundary shows the error, then props recover.
@@ -391,7 +393,7 @@ export async function runScenario(
     await sleep(50);
     snap('mount');
     transition({ b: 'bad' });
-    await sleep(400);
+    await sleep(adapter.hold);
     snap('transition throws');
   }
   adapter.unmount(el);

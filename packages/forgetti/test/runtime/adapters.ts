@@ -51,6 +51,8 @@ const roots = new Map<Element, Root>();
 export const reactAdapter: Adapter = {
   name: 'react',
   concurrent: true,
+  // React 19 holds back resolved Suspense content for about 300 ms after a fallback.
+  hold: 400,
   useRef: react.useRef,
   useState: react.useState,
   useMemo: react.useMemo,
@@ -81,6 +83,8 @@ export const reactAdapter: Adapter = {
 export const preactAdapter: Adapter = {
   name: 'preact',
   concurrent: false,
+  // Preact has no Suspense throttle.
+  hold: 100,
   useRef: preactHooks.useRef,
   useState: preactHooks.useState,
   useMemo: preactHooks.useMemo,
