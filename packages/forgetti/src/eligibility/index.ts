@@ -76,6 +76,11 @@ const CONTAINER_CONSTRUCTORS = new Set(['Array', 'Map', 'Set', 'WeakMap', 'WeakS
 
 const OBJECT_WRITERS = new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']);
 
+/** Array methods that return one element of their receiver. */
+const PICK_METHODS = new Set(['find', 'findLast', 'at', 'pop', 'shift']);
+
+const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self']);
+
 const WRAPPERS = new Set([
   'ParenthesizedExpression',
   'TSAsExpression',
@@ -151,6 +156,8 @@ interface Facts {
   declarators: AstNode[];
   /** The values the unit returns, outside nested functions. */
   returns: AstNode[];
+  /** Every call, at every depth. */
+  calls: AstNode[];
 }
 
 function isFunctionNode(node: AstNode): boolean {
@@ -356,6 +363,21 @@ function recordWrite(
   });
 }
 
+/** A name for a callee made of identifiers and static members, such as `store.getList`. */
+function describeCallee(callee: AstNode): string | undefined {
+  const node = unwrap(callee);
+  if (node.type === 'Identifier') {
+    return typeof node.name === 'string' ? node.name : undefined;
+  }
+  if (node.type !== 'MemberExpression') {
+    return undefined;
+  }
+  const object = getChild(node, 'object');
+  const owner = object ? describeCallee(object) : undefined;
+  const name = getPropertyName(node);
+  return owner !== undefined && name !== undefined ? `${owner}.${name}` : undefined;
+}
+
 /** How far down a write is safe when the key is not known: the fields count too. */
 function wholeSafe(derived: Derived): number {
   let safe = derived.safe;
@@ -415,6 +437,12 @@ class UnitChecker {
 
   private readonly freshBindings = new Set<Binding>();
 
+  /** Locals that hold the same object, through `const a = o`. Each name maps to its shared set. */
+  private readonly aliases = new Map<Binding, Set<Binding>>();
+
+  /** What a call result may hold after a store through it, such as `getList().push(p.box)`. By callee text. */
+  private readonly calleeStores = new Map<string, Derived>();
+
   private readonly hookPattern: RegExp;
 
   constructor(
@@ -442,6 +470,8 @@ class UnitChecker {
     this.containers.clear();
     this.localFunctions.clear();
     this.freshBindings.clear();
+    this.aliases.clear();
+    this.calleeStores.clear();
     const node = toNode(unit.node);
     const facts = this.collect(node);
     this.seed(unit, node, facts);
@@ -449,6 +479,7 @@ class UnitChecker {
     const findings: Finding[] = [
       ...this.findMutations(unit, facts),
       ...this.findHookReturns(unit, facts),
+      ...this.findGlobalAliases(facts),
       ...this.findConditionalHooks(unit, facts),
     ];
     findings.sort((a, b) => a.node.start - b.node.start);
@@ -478,6 +509,7 @@ class UnitChecker {
       hookCalls: [],
       declarators: [],
       returns: [],
+      calls: [],
     };
     const body = getChild(unit, 'body');
     if (!body) {
@@ -576,6 +608,7 @@ class UnitChecker {
     if (!callee) {
       return;
     }
+    facts.calls.push(node);
     const target = unwrap(callee);
     // A mutating method called on a member chain, such as `props.items.push(x)`.
     if (target.type === 'MemberExpression') {
@@ -772,6 +805,8 @@ class UnitChecker {
 
     // Derived values can feed each other in any source order, so a few passes settle them.
     for (let pass = 0; pass < 4; pass += 1) {
+      // Callback and loop elements come first, so a `map` callback is judged by what its parameter holds.
+      this.seedElements(facts);
       for (const declarator of facts.declarators) {
         const id = getChild(declarator, 'id');
         const init = getChild(declarator, 'init');
@@ -790,12 +825,20 @@ class UnitChecker {
       for (const mutation of facts.mutations) {
         this.seedStore(mutation);
       }
-      // `for (const i of copy)` and `copy.forEach((i) => ...)` hand out the elements.
-      for (const entry of facts.elementSources) {
-        const derived = this.findDerived(entry.source);
-        if (derived) {
-          this.taintPattern(entry.pattern, { taint: derived.taint, safe: -1 });
-        }
+      // `fill(o, p)` may store `p` in `o`.
+      for (const call of facts.calls) {
+        this.seedCallStore(call);
+      }
+      this.seedElements(facts);
+    }
+  }
+
+  /** `for (const i of copy)` and `copy.forEach((i) => ...)` hand out the elements. */
+  private seedElements(facts: Facts): void {
+    for (const entry of facts.elementSources) {
+      const derived = this.findDerived(entry.source);
+      if (derived) {
+        this.taintPattern(entry.pattern, { taint: derived.taint, safe: -1 });
       }
     }
   }
@@ -838,6 +881,10 @@ class UnitChecker {
       }
     }
     const binding = root ? this.bindingOf(root) : undefined;
+    if (!root && !binding) {
+      this.seedCalleeStore(mutation, depth);
+      return;
+    }
     if (!binding || this.taints.has(binding)) {
       return;
     }
@@ -848,33 +895,154 @@ class UnitChecker {
     if (callee && this.isContainer(root) && getPropertyName(unwrap(callee)) === 'set') {
       values = values.slice(1);
     }
+    const found = this.findWatchedIn(values);
+    if (found) {
+      this.applyStore(binding, found, depth, first);
+    }
+  }
+
+  /** The most shared derived value among `nodes`. */
+  private findWatchedIn(nodes: AstNode[]): Derived | undefined {
     let found: Derived | undefined;
-    for (const value of values) {
-      const derived = this.findDerived(value);
+    for (const node of nodes) {
+      const derived = this.findDerived(node);
       if (derived && (!found || derived.safe < found.safe)) {
         found = derived;
       }
     }
+    return found;
+  }
+
+  /** The changed object sits `depth` hops below the local, or below an alias of it, and holds the stored value. */
+  private applyStore(
+    binding: Binding,
+    found: Derived,
+    depth: number,
+    first: string | undefined,
+  ): void {
+    const targets = this.aliases.get(binding) ?? new Set([binding]);
+    for (const target of targets) {
+      if (this.taints.has(target)) {
+        continue;
+      }
+      const current = this.copies.get(target);
+      const next: Derived = {
+        taint: current?.taint ?? found.taint,
+        safe: current?.safe ?? Number.POSITIVE_INFINITY,
+        fields: new Map(current?.fields),
+      };
+      if (first === undefined) {
+        next.safe = Math.min(next.safe, found.safe + depth + 1);
+      } else {
+        const known = next.fields?.get(first) ?? Number.POSITIVE_INFINITY;
+        next.fields?.set(first, Math.min(known, found.safe + depth));
+      }
+      this.copies.set(target, next);
+    }
+  }
+
+  /**
+   * A store into a call result, such as `getList().push(p.box)`, may land in an object that the
+   * callee keeps. Later calls of the same callee are judged by what was stored.
+   */
+  private seedCalleeStore(mutation: Mutation, depth: number): void {
+    const expr = unwrap(mutation.rootExpr);
+    const callee = expr.type === 'CallExpression' ? getChild(expr, 'callee') : undefined;
+    if (!callee || mutation.isRebind) {
+      return;
+    }
+    const found = this.findWatchedIn(mutation.values);
     if (!found) {
       return;
     }
-    // The changed object sits `depth` hops below the local and holds the stored value.
-    const current = this.copies.get(binding);
-    const next: Derived = {
-      taint: current?.taint ?? found.taint,
-      safe: current?.safe ?? Number.POSITIVE_INFINITY,
-      fields: new Map(current?.fields),
-    };
-    if (first === undefined) {
-      next.safe = Math.min(next.safe, found.safe + depth + 1);
-    } else {
-      const known = next.fields?.get(first) ?? Number.POSITIVE_INFINITY;
-      next.fields?.set(first, Math.min(known, found.safe + depth));
+    const key = describeCallee(callee);
+    if (key === undefined) {
+      return;
     }
-    this.copies.set(binding, next);
+    const known = this.calleeStores.get(key);
+    const safe = found.safe + depth + 1;
+    if (!known || safe < known.safe) {
+      this.calleeStores.set(key, { taint: found.taint, safe });
+    }
+  }
+
+  /**
+   * A call such as `fill(o, p)` may store a watched argument in a local argument. The local then
+   * holds shared objects one level down, like a container that was pushed to.
+   */
+  private seedCallStore(call: AstNode): void {
+    const callee = getChild(call, 'callee');
+    const target = callee ? unwrap(callee) : undefined;
+    if (!target || this.getHookName(target) !== undefined || this.isFreshCall(target)) {
+      return;
+    }
+    // `console.log(o, p)` and `Math.max(a, b)` keep nothing.
+    const root = findRoot(target);
+    if (target.type === 'MemberExpression' && root && this.bindingOf(root) === undefined) {
+      return;
+    }
+    const args = getChildren(call, 'arguments');
+    for (const [index, arg] of args.entries()) {
+      const binding = arg.type === 'Identifier' ? this.bindingOf(arg) : undefined;
+      if (!binding || this.taints.has(binding) || this.refBindings.has(binding)) {
+        continue;
+      }
+      const others: AstNode[] = [];
+      for (const [other, node] of args.entries()) {
+        if (other !== index) {
+          others.push(node);
+        }
+      }
+      const found = this.findWatchedIn(others);
+      if (found) {
+        this.applyStore(binding, found, 0, undefined);
+      }
+    }
+  }
+
+  /** Joins the sets of two names that hold the same object. */
+  private joinAliases(a: Binding, b: Binding): void {
+    const joined = new Set([a, b, ...(this.aliases.get(a) ?? []), ...(this.aliases.get(b) ?? [])]);
+    for (const member of joined) {
+      this.aliases.set(member, joined);
+    }
+  }
+
+  /**
+   * A local that holds a global object such as `globalThis` hides a changing read from the planner,
+   * which only sees unbound names as globals. The unit stays uncompiled.
+   */
+  private findGlobalAliases(facts: Facts): Finding[] {
+    const findings: Finding[] = [];
+    for (const declarator of facts.declarators) {
+      const id = getChild(declarator, 'id');
+      const init = getChild(declarator, 'init');
+      const binding = id?.type === 'Identifier' ? this.bindingOf(id) : undefined;
+      if (
+        binding &&
+        init &&
+        this.isGlobalIn(unwrap(init), GLOBAL_OBJECTS) &&
+        binding.references.length > 0
+      ) {
+        findings.push({
+          reason: 'unsupported-syntax',
+          node: declarator,
+          message: `\`${binding.name}\` holds a global object, so reads through it cannot be told from stable values`,
+        });
+      }
+    }
+    return findings;
   }
 
   private seedAssignment(id: AstNode, value: AstNode): void {
+    // `const a = o` makes `a` another name of the same object.
+    if (id.type === 'Identifier' && value.type === 'Identifier') {
+      const left = this.bindingOf(id);
+      const right = this.bindingOf(value);
+      if (left && right && !this.taints.has(left) && !this.taints.has(right)) {
+        this.joinAliases(left, right);
+      }
+    }
     if (id.type === 'Identifier') {
       const callee = value.type === 'NewExpression' ? getChild(value, 'callee') : undefined;
       if (value.type === 'ArrayExpression' || this.isGlobalIn(callee, BUILTIN_CONTAINERS)) {
@@ -1032,6 +1200,15 @@ class UnitChecker {
    * name, or that runs a local function whose body mentions one, may return the shared object.
    */
   private findCallDerived(call: AstNode, depth: number): Derived | undefined {
+    const found = this.findPlainCallDerived(call, depth);
+    // A callee that was stored into returns what was stored.
+    const callee = getChild(call, 'callee');
+    const key = callee ? describeCallee(callee) : undefined;
+    const stored = key === undefined ? undefined : this.calleeStores.get(key);
+    return stored && (!found || stored.safe < found.safe) ? stored : found;
+  }
+
+  private findPlainCallDerived(call: AstNode, depth: number): Derived | undefined {
     const callee = getChild(call, 'callee');
     const target = callee ? unwrap(callee) : undefined;
     if (!target || this.isFreshCall(target)) {
@@ -1041,6 +1218,17 @@ class UnitChecker {
       const name = getPropertyName(target);
       const object = getChild(target, 'object');
       const receiver = object ? this.findDerived(object, depth + 1) : undefined;
+      // `list.map((i) => ({ ...i }))` is as deep as what the callback returns.
+      if (receiver && name === 'map') {
+        const mapped = this.findMappedDerived(call, receiver, depth);
+        if (mapped) {
+          return mapped.value;
+        }
+      }
+      // `copy.find(...)` returns an element of the copy.
+      if (receiver && receiver.safe >= 0 && name !== undefined && PICK_METHODS.has(name)) {
+        return readElement(receiver, undefined);
+      }
       // `map.get(key)` returns what was stored in a builtin container, not the key.
       if (name !== undefined && ELEMENT_METHODS.has(name) && this.isContainer(object)) {
         return receiver ? readElement(receiver, undefined) : undefined;
@@ -1064,6 +1252,35 @@ class UnitChecker {
     }
     const closed = taint ?? this.findClosureTaint(target);
     return closed ? { taint: closed, safe: -1 } : undefined;
+  }
+
+  /**
+   * The result of `receiver.map(fn)` when `fn` returns one expression. The result holds what `fn`
+   * returns, so it is one level deeper. A callback that returns a fresh value gives a fresh array.
+   */
+  private findMappedDerived(
+    call: AstNode,
+    receiver: Derived,
+    depth: number,
+  ): { value: Derived | undefined } | undefined {
+    const args = getChildren(call, 'arguments');
+    const fn = args.length === 1 && isFunctionNode(args[0]) ? args[0] : undefined;
+    const body = fn ? getChild(fn, 'body') : undefined;
+    let returned: AstNode | undefined;
+    if (body?.type === 'BlockStatement') {
+      const statements = getChildren(body, 'body');
+      returned = statements.length === 1 ? getChild(statements[0], 'argument') : undefined;
+    } else {
+      returned = body;
+    }
+    if (!returned) {
+      return undefined;
+    }
+    const item = this.findDerived(returned, depth + 1);
+    if (!item) {
+      return { value: undefined };
+    }
+    return { value: { taint: receiver.taint, safe: Math.max(item.safe, -1) + 1 } };
   }
 
   private isContainer(node: AstNode | undefined): boolean {
