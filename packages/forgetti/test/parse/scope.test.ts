@@ -1,6 +1,10 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import * as babel from '@babel/core';
+import type * as ESTree from 'estree';
+import { analyze as analyzeScopes } from 'eslint-scope';
+import type { Scope, ScopeManager } from 'eslint-scope';
+import { KEYS } from 'eslint-visitor-keys';
+import { parseSync } from 'oxc-parser';
 import { describe, it } from 'vitest';
 import type { ParseResult } from '../../src/parse';
 import { parseAndScope } from '../../src/parse';
@@ -28,36 +32,111 @@ function listResolutions(result: ParseResult): Map<number, string> {
   return map;
 }
 
-/** Babel's view of the same module: each read reference and the identifier that declares it. */
-function listBabelReads(code: string): Map<number, string> {
-  const ast = babel.parseSync(code, {
-    parserOpts: { plugins: ['jsx'] },
-    babelrc: false,
-    configFile: false,
+function isNode(value: unknown): value is ESTree.Node {
+  return (
+    typeof value === 'object' && value !== null && typeof Reflect.get(value, 'type') === 'string'
+  );
+}
+
+function isProgram(value: unknown): value is ESTree.Program {
+  return isNode(value) && value.type === 'Program';
+}
+
+/** Reads a string field, such as `type` or `name`, from a node the ESTree types do not cover. */
+function readText(node: object, key: string): string {
+  const value: unknown = Reflect.get(node, key);
+  return typeof value === 'string' ? value : '';
+}
+
+/** Reads the start offset that oxc-parser puts on every node. */
+function readStart(node: object): number {
+  const value: unknown = Reflect.get(node, 'start');
+  return typeof value === 'number' ? value : -1;
+}
+
+/** Finds the start of the identifier that declares `name` as seen from `scope`, or `global`. */
+function findDeclaration(scope: Scope, name: string): string {
+  for (let current: Scope | null = scope; current; current = current.upper) {
+    const variable = current.set.get(name);
+    if (variable && variable.identifiers.length > 0) {
+      return String(variable.identifiers[0].range?.[0]);
+    }
+  }
+  return 'global';
+}
+
+/** Walks `node` with the scope that is open at each point, and visits each JSX tag name. */
+function collectJsxReads(
+  manager: ScopeManager,
+  node: ESTree.Node,
+  scope: Scope,
+  map: Map<number, string>,
+): void {
+  const inner = manager.acquire(node, true) ?? scope;
+  const type = readText(node, 'type');
+
+  // The tag name of an opening element is a read, and a closing tag repeats it.
+  if (type === 'JSXOpeningElement') {
+    let head: unknown = Reflect.get(node, 'name');
+    while (isNode(head) && readText(head, 'type') === 'JSXMemberExpression') {
+      head = Reflect.get(head, 'object');
+    }
+    // Intrinsic tags (`div`, `my-el`) and `this` do not refer to a binding.
+    if (isNode(head) && readText(head, 'type') === 'JSXIdentifier') {
+      const name = readText(head, 'name');
+      if (!/^[a-z]/.test(name) && name !== 'this') {
+        map.set(readStart(head), `${name} -> ${findDeclaration(inner, name)}`);
+      }
+    }
+  }
+
+  // Children come from the visitor keys of eslint-visitor-keys, which include JSX.
+  for (const key of KEYS[type] ?? []) {
+    const child: unknown = Reflect.get(node, key);
+    const items: unknown[] = Array.isArray(child) ? child : [child];
+    for (const item of items) {
+      if (isNode(item)) {
+        collectJsxReads(manager, item, inner, map);
+      }
+    }
+  }
+}
+
+/**
+ * The view of eslint-scope on the same module: each read reference and the identifier that
+ * declares it. eslint-scope has no JSX references, so the tag names come from a second walk.
+ */
+function listOracleReads(code: string, filename = 'input.jsx'): Map<number, string> {
+  const parsed = parseSync(filename, code, { range: true, preserveParens: false });
+  const program: unknown = parsed.program;
+  if (!isProgram(program)) {
+    throw new Error('oxc-parser did not return a Program');
+  }
+  const manager = analyzeScopes(program, {
+    ecmaVersion: 2025,
+    sourceType: 'module',
+    childVisitorKeys: KEYS,
+    fallback: 'iteration',
   });
   const map = new Map<number, string>();
-  if (!ast) {
-    return map;
+
+  // Plain references. `x++` and `x += 1` are writes here, so they are left out.
+  for (const scope of manager.scopes) {
+    for (const reference of scope.references) {
+      if (!reference.isRead() || reference.isWrite()) {
+        continue;
+      }
+      const identifiers = reference.resolved?.identifiers ?? [];
+      const target = identifiers.length > 0 ? String(identifiers[0].range?.[0]) : 'global';
+      map.set(readStart(reference.identifier), `${reference.identifier.name} -> ${target}`);
+    }
   }
-  babel.traverse(ast, {
-    ReferencedIdentifier(path) {
-      const node = path.node;
-      // A closing tag repeats its opening tag. `x++` and `x += 1` are writes here.
-      if (path.findParent((parent) => parent.isJSXClosingElement())) {
-        return;
-      }
-      if (
-        path.parentPath.isUpdateExpression() ||
-        (path.parentPath.isAssignmentExpression() && path.key === 'left')
-      ) {
-        return;
-      }
-      const name = node.type === 'JSXIdentifier' ? node.name : node.name;
-      const binding = path.scope.getBinding(name);
-      const target = binding ? String(binding.identifier.start) : 'global';
-      map.set(node.start ?? -1, `${name} -> ${target}`);
-    },
-  });
+
+  // JSX tag names.
+  const root = manager.acquire(program, true) ?? manager.globalScope;
+  if (root) {
+    collectJsxReads(manager, program, root, map);
+  }
   return map;
 }
 
@@ -109,20 +188,20 @@ export function Stress({ x, y: [z = c] = [], ...rest }, extra = x) {
 }
 `;
 
-describe('references match babel', () => {
+describe('references match eslint-scope', () => {
   const entries = readdirSync(CORPUS, { withFileTypes: true }).filter((entry) =>
     entry.isDirectory(),
   );
   for (const entry of entries) {
     it(entry.name, ({ expect }) => {
       const code = readFileSync(join(CORPUS, entry.name, 'input.jsx'), 'utf8');
-      expect(listReads(analyze(code))).toEqual(listBabelReads(code));
+      expect(listReads(analyze(code))).toEqual(listOracleReads(code));
     });
   }
 
   it('stress module', ({ expect }) => {
-    // Babel binds `s` in the first case to the whole switch, as this phase does.
-    expect(listReads(analyze(STRESS))).toEqual(listBabelReads(STRESS));
+    // eslint-scope binds `s` in the first case to the whole switch, as this phase does.
+    expect(listReads(analyze(STRESS))).toEqual(listOracleReads(STRESS));
   });
 });
 
