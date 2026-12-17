@@ -19,7 +19,8 @@ export interface Check {
 
 const GZIP_TOTAL_LIMIT = 1.0;
 const GZIP_FILE_LIMIT = 1.15;
-const CLEAN_SET = 'heldout2';
+/** The held-out set nobody saw compiled output for before its gate (debate-2). */
+export const CLEAN_SET = 'heldout3';
 
 /** Work of a baseline after its wrong steps are charged as the uncompiled steps. */
 export interface BaselineWork {
@@ -381,23 +382,28 @@ function reportFile(result: CaseResult): Check {
 
 /**
  * Checks the thresholds of `debate/amendment-1.md` on the collected results.
- * Every rule runs on all chosen sets, then again on `heldout2` alone when it is chosen.
+ * Every rule runs on all chosen sets, then again on the clean set alone when it is chosen.
+ * The clean set is `heldout3` unless `cleanSet` names another.
  * forgetti 0.8 and the per-file numbers are reported as info lines and never fail the gate.
  */
-export function runGate(results: CaseResult[], sets: string[]): Check[] {
+export function runGate(
+  results: CaseResult[],
+  sets: string[],
+  cleanSet: string = CLEAN_SET,
+): Check[] {
   // The thresholds, on all sets and on the clean set alone.
   const checks = checkScope(results, 'all sets');
   const clean: CaseResult[] = [];
   const others: CaseResult[] = [];
   for (const result of results) {
-    if (result.set === CLEAN_SET) {
+    if (result.set === cleanSet) {
       clean.push(result);
     } else {
       others.push(result);
     }
   }
-  if (sets.includes(CLEAN_SET) && clean.length > 0) {
-    checks.push(...checkScope(clean, CLEAN_SET));
+  if (sets.includes(cleanSet) && clean.length > 0) {
+    checks.push(...checkScope(clean, cleanSet));
   }
 
   // Reported lines: replaced steps, forgetti 0.8, then per-file numbers with the clean set last.

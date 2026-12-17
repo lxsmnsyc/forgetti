@@ -141,7 +141,7 @@ function compileOnce(
   code: string,
   filename: string,
   target: Target,
-  events: { kind: string }[],
+  events: RcEvent[],
   compileNext: NextCompile | null,
 ): CompileOutput {
   if (compiler === 'plain') {
@@ -173,10 +173,10 @@ function compileOnce(
     return { code: out, units: count, compiled: count, bailouts: [] };
   }
 
-  // React Compiler runs through a logger that reports one event per function.
+  // React Compiler runs through a logger that reports events per function.
   events.length = 0;
   const logger = {
-    logEvent(_file: string | null, event: { kind: string }) {
+    logEvent(_file: string | null, event: RcEvent) {
       events.push(event);
     },
   };
@@ -186,16 +186,50 @@ function compileOnce(
     [reactCompiler, { logger, panicThreshold: 'none', compilationMode: 'infer' }],
     babel7,
   );
+  const { compiled, bailouts } = countRcFunctions(events);
+  return { code: out, units: compiled + bailouts.length, compiled, bailouts };
+}
+
+/** A React Compiler logger event. `fnLoc` is where the function starts, when known. */
+export interface RcEvent {
+  kind: string;
+  fnLoc?: { start?: { line: number; column: number } } | null;
+}
+
+/**
+ * Counts React Compiler's functions, not its events: one function can log several
+ * errors. A function is compiled when it logged a success, and a bailout when it
+ * logged only errors. An event without a location counts as its own function.
+ */
+export function countRcFunctions(events: RcEvent[]): { compiled: number; bailouts: string[] } {
+  // Group the events by the function they name.
+  const byFunction = new Map<string, string[]>();
+  for (const [index, event] of events.entries()) {
+    if (
+      event.kind !== 'CompileSuccess' &&
+      event.kind !== 'CompileError' &&
+      event.kind !== 'PipelineError'
+    ) {
+      continue;
+    }
+    const start = event.fnLoc?.start;
+    const key = start === undefined ? `#${index}` : `${start.line}:${start.column}`;
+    const kinds = byFunction.get(key) ?? [];
+    kinds.push(event.kind);
+    byFunction.set(key, kinds);
+  }
+
+  // One unit per function: compiled on any success, else one bailout named by its first error.
   let compiled = 0;
   const bailouts: string[] = [];
-  for (const event of events) {
-    if (event.kind === 'CompileSuccess') {
+  for (const kinds of byFunction.values()) {
+    if (kinds.includes('CompileSuccess')) {
       compiled += 1;
-    } else if (event.kind === 'CompileError' || event.kind === 'PipelineError') {
-      bailouts.push(event.kind);
+    } else {
+      bailouts.push(kinds[0] ?? 'CompileError');
     }
   }
-  return { code: out, units: compiled + bailouts.length, compiled, bailouts };
+  return { compiled, bailouts };
 }
 
 /**
@@ -209,7 +243,7 @@ export function compileSource(
   target: Target,
   compileNext: NextCompile | null,
 ): CompileInfo {
-  const events: { kind: string }[] = [];
+  const events: RcEvent[] = [];
   const first = compileOnce(compiler, source, filename, target, events, compileNext);
 
   // Timing runs, sorted so the median is the 11th value.

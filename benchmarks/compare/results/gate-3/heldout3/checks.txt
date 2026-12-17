@@ -1,0 +1,33 @@
+PASS soundness on react (all sets): 0 differences
+PASS soundness on preact (all sets): 0 differences
+FAIL total work below React Compiler on react (all sets): next 577, react-compiler (adjusted) 519
+FAIL no file above React Compiler on react (all sets): heldout3/clock 117 > 91; heldout3/product_page 17 > 12; heldout3/rate 88 > 73; heldout3/year_view 186 > 174
+PASS total work below uncompiled on preact (all sets): next 577, plain 650
+PASS no file above uncompiled on preact (all sets): every file at or below plain
+PASS total gzip at most 1 x React Compiler (all sets): next 31116, react-compiler 39161, ratio 0.795
+PASS no file above 1.15 x React Compiler gzip (all sets): every file within the limit
+PASS compiled share at least React Compiler's on held-out files (all sets): next 54/59 (0.915), react-compiler 53/59 (0.898)
+PASS soundness on react (heldout3): 0 differences
+PASS soundness on preact (heldout3): 0 differences
+FAIL total work below React Compiler on react (heldout3): next 577, react-compiler (adjusted) 519
+FAIL no file above React Compiler on react (heldout3): heldout3/clock 117 > 91; heldout3/product_page 17 > 12; heldout3/rate 88 > 73; heldout3/year_view 186 > 174
+PASS total work below uncompiled on preact (heldout3): next 577, plain 650
+PASS no file above uncompiled on preact (heldout3): every file at or below plain
+PASS total gzip at most 1 x React Compiler (heldout3): next 31116, react-compiler 39161, ratio 0.795
+PASS no file above 1.15 x React Compiler gzip (heldout3): every file within the limit
+PASS compiled share at least React Compiler's on held-out files (heldout3): next 54/59 (0.915), react-compiler 53/59 (0.898)
+INFO react-compiler steps replaced by uncompiled counts: none
+INFO forgetti-0.8 total work on react: forgetti-0.8 69 (wrong steps included), next 577
+INFO forgetti-0.8 wrong steps on react: heldout3/progress: same/same, same_colors/same_colors, wider/wider, gap/gap, square/square, gradient/gradient, steps/steps, loading/loading, class_names/class_names, upload/grow, upload/single, upload/same_single, upload/done, upload/rerender; heldout3/rate: click/click_fifth, click/click_fifth_clears, click/click_first, keyboard/right, keyboard/right_at_max, keyboard/left, set_value/zero, set_value/rerender; heldout3/steps: not_clickable/not_clickable; heldout3/year_view: same/(mount), same/same, same_start/(mount), same_start/same_start, next_year/(mount), next_year/next_year, locale/(mount), locale/locale, min_max/(mount), min_max/min_max, class_fn/(mount), class_fn/class_fn, content/(mount), content/content, disabled_fn/(mount), disabled_fn/disabled_fn, format_month/(mount), format_month/format_month, click/(mount), click/click_march, click/click_march_again, click/click_december, range/(mount), range/hover_august, range/click_august, range/clear
+INFO forgetti-0.8 sound and below next on react: heldout3/clock next 117 > forgetti-0.8 16; heldout3/product_page next 17 > forgetti-0.8 7; heldout3/search_filter next 42 > forgetti-0.8 14; heldout3/switch next 14 > forgetti-0.8 6
+INFO forgetti-0.8 total work on preact: forgetti-0.8 69 (wrong steps included), next 577
+INFO forgetti-0.8 wrong steps on preact: heldout3/progress: same/same, same_colors/same_colors, wider/wider, gap/gap, square/square, gradient/gradient, steps/steps, loading/loading, class_names/class_names, upload/grow, upload/single, upload/same_single, upload/done, upload/rerender; heldout3/rate: click/click_fifth, click/click_fifth_clears, click/click_first, keyboard/right, keyboard/right_at_max, keyboard/left, set_value/zero, set_value/rerender; heldout3/steps: not_clickable/not_clickable; heldout3/year_view: same/(mount), same/same, same_start/(mount), same_start/same_start, next_year/(mount), next_year/next_year, locale/(mount), locale/locale, min_max/(mount), min_max/min_max, class_fn/(mount), class_fn/class_fn, content/(mount), content/content, disabled_fn/(mount), disabled_fn/disabled_fn, format_month/(mount), format_month/format_month, click/(mount), click/click_march, click/click_march_again, click/click_december, range/(mount), range/hover_august, range/click_august, range/clear
+INFO forgetti-0.8 sound and below next on preact: heldout3/clock next 117 > forgetti-0.8 16; heldout3/product_page next 17 > forgetti-0.8 7; heldout3/search_filter next 42 > forgetti-0.8 14; heldout3/switch next 14 > forgetti-0.8 6
+INFO file heldout3/clock: react next 117, react-compiler 91 (raw 91), plain 117, forgetti-0.8 16; preact next 117, plain 117, forgetti-0.8 16; gzip next 2711, react-compiler 4745, ratio 0.571; compiled next 5/5, react-compiler 5/5
+INFO file heldout3/product_page: react next 17, react-compiler 12 (raw 12), plain 29, forgetti-0.8 7; preact next 17, plain 29, forgetti-0.8 7; gzip next 6057, react-compiler 7038, ratio 0.861; compiled next 16/16, react-compiler 14/16
+INFO file heldout3/progress: react next 24, react-compiler 24 (raw 24), plain 24, forgetti-0.8 3 (14 wrong); preact next 24, plain 24, forgetti-0.8 3 (14 wrong); gzip next 4389, react-compiler 4638, ratio 0.946; compiled next 5/6, react-compiler 5/6
+INFO file heldout3/rate: react next 88, react-compiler 73 (raw 73), plain 88, forgetti-0.8 13 (8 wrong); preact next 88, plain 88, forgetti-0.8 13 (8 wrong); gzip next 3685, react-compiler 4828, ratio 0.763; compiled next 3/5, react-compiler 4/5
+INFO file heldout3/search_filter: react next 42, react-compiler 42 (raw 42), plain 61, forgetti-0.8 14; preact next 42, plain 61, forgetti-0.8 14; gzip next 3181, react-compiler 4362, ratio 0.729; compiled next 10/11, react-compiler 11/11
+INFO file heldout3/steps: react next 89, react-compiler 89 (raw 89), plain 113, forgetti-0.8 5 (1 wrong); preact next 89, plain 113, forgetti-0.8 5 (1 wrong); gzip next 4229, react-compiler 5326, ratio 0.794; compiled next 4/5, react-compiler 4/5
+INFO file heldout3/switch: react next 14, react-compiler 14 (raw 14), plain 32, forgetti-0.8 6; preact next 14, plain 32, forgetti-0.8 6; gzip next 2218, react-compiler 2334, ratio 0.950; compiled next 4/4, react-compiler 3/4
+INFO file heldout3/year_view: react next 186, react-compiler 174 (raw 174), plain 186, forgetti-0.8 5 (26 wrong); preact next 186, plain 186, forgetti-0.8 5 (26 wrong); gzip next 4646, react-compiler 5890, ratio 0.789; compiled next 7/7, react-compiler 7/7

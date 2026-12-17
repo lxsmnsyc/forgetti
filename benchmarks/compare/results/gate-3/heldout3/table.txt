@@ -1,0 +1,177 @@
+case                   | compiler       | target | raw   | gzip  | slots | ms    | compiled | bailouts
+heldout3/clock         | plain          | react  | 9105  | 2439  | 0     | 0     | -        | -
+heldout3/clock         | forgetti-0.8   | react  | 24518 | 4914  | 142   | 15.48 | 5/5      | 0
+heldout3/clock         | react-compiler | react  | 18508 | 4745  | 129   | 50.79 | 5/5      | 0
+heldout3/clock         | next           | react  | 10534 | 2711  | 27    | 5.66  | 5/5      | 0
+heldout3/clock         | plain          | preact | 9128  | 2450  | 0     | 0     | -        | -
+heldout3/clock         | forgetti-0.8   | preact | 24601 | 4929  | 142   | 13.88 | 5/5      | 0
+heldout3/clock         | next           | preact | 10585 | 2722  | 27    | 4.67  | 5/5      | 0
+heldout3/product_page  | plain          | react  | 17317 | 5063  | 0     | 0     | -        | -
+heldout3/product_page  | forgetti-0.8   | react  | 46673 | 10330 | 289   | 23.71 | 16/16    | 0
+heldout3/product_page  | react-compiler | react  | 28670 | 7038  | 133   | 42.59 | 14/16    | 2
+heldout3/product_page  | next           | react  | 21991 | 6057  | 88    | 16.12 | 16/16    | 0
+heldout3/product_page  | plain          | preact | 17395 | 5074  | 0     | 0     | -        | -
+heldout3/product_page  | forgetti-0.8   | preact | 46870 | 10359 | 289   | 23.67 | 16/16    | 0
+heldout3/product_page  | next           | preact | 22111 | 6069  | 88    | 17.39 | 16/16    | 0
+heldout3/progress      | plain          | react  | 12027 | 3784  | 0     | 0     | -        | -
+heldout3/progress      | forgetti-0.8   | react  | 36016 | 8859  | 240   | 19.06 | 6/6      | 0
+heldout3/progress      | react-compiler | react  | 15396 | 4638  | 59    | 42.13 | 5/6      | 1
+heldout3/progress      | next           | react  | 14155 | 4389  | 46    | 7.98  | 5/6      | 1
+heldout3/progress      | plain          | preact | 12056 | 3795  | 0     | 0     | -        | -
+heldout3/progress      | forgetti-0.8   | preact | 36096 | 8874  | 240   | 18.73 | 6/6      | 0
+heldout3/progress      | next           | preact | 14198 | 4398  | 46    | 8.38  | 5/6      | 1
+heldout3/rate          | plain          | react  | 11576 | 3549  | 0     | 0     | -        | -
+heldout3/rate          | forgetti-0.8   | react  | 36854 | 8582  | 257   | 21.18 | 5/5      | 0
+heldout3/rate          | react-compiler | react  | 16221 | 4828  | 72    | 30.49 | 4/5      | 1
+heldout3/rate          | next           | react  | 12148 | 3685  | 8     | 5.03  | 3/5      | 2
+heldout3/rate          | plain          | preact | 11637 | 3564  | 0     | 0     | -        | -
+heldout3/rate          | forgetti-0.8   | preact | 36973 | 8596  | 257   | 19.87 | 5/5      | 0
+heldout3/rate          | next           | preact | 12216 | 3701  | 8     | 5.13  | 3/5      | 2
+heldout3/search_filter | plain          | react  | 8230  | 2592  | 0     | 0     | -        | -
+heldout3/search_filter | forgetti-0.8   | react  | 29646 | 6633  | 196   | 14.41 | 11/11    | 0
+heldout3/search_filter | react-compiler | react  | 17235 | 4362  | 122   | 35.35 | 11/11    | 0
+heldout3/search_filter | next           | react  | 10351 | 3181  | 42    | 9.32  | 10/11    | 1
+heldout3/search_filter | plain          | preact | 8308  | 2602  | 0     | 0     | -        | -
+heldout3/search_filter | forgetti-0.8   | preact | 29813 | 6649  | 196   | 14.36 | 11/11    | 0
+heldout3/search_filter | next           | preact | 10443 | 3194  | 42    | 10.03 | 10/11    | 1
+heldout3/steps         | plain          | react  | 12901 | 3500  | 0     | 0     | -        | -
+heldout3/steps         | forgetti-0.8   | react  | 56036 | 12269 | 436   | 29.85 | 5/5      | 0
+heldout3/steps         | react-compiler | react  | 19408 | 5326  | 122   | 33.68 | 4/5      | 1
+heldout3/steps         | next           | react  | 15766 | 4229  | 56    | 8.46  | 4/5      | 1
+heldout3/steps         | plain          | preact | 12981 | 3515  | 0     | 0     | -        | -
+heldout3/steps         | forgetti-0.8   | preact | 56183 | 12332 | 436   | 29.06 | 5/5      | 0
+heldout3/steps         | next           | preact | 15860 | 4241  | 56    | 8.57  | 4/5      | 1
+heldout3/switch        | plain          | react  | 4693  | 1632  | 0     | 0     | -        | -
+heldout3/switch        | forgetti-0.8   | react  | 16685 | 4283  | 119   | 8.5   | 4/4      | 0
+heldout3/switch        | react-compiler | react  | 7397  | 2334  | 43    | 12.56 | 3/4      | 1
+heldout3/switch        | next           | react  | 6857  | 2218  | 44    | 12.68 | 4/4      | 0
+heldout3/switch        | plain          | preact | 4732  | 1644  | 0     | 0     | -        | -
+heldout3/switch        | forgetti-0.8   | preact | 16746 | 4295  | 119   | 8.6   | 4/4      | 0
+heldout3/switch        | next           | preact | 6896  | 2232  | 44    | 12.67 | 4/4      | 0
+heldout3/year_view     | plain          | react  | 13953 | 3799  | 0     | 0     | -        | -
+heldout3/year_view     | forgetti-0.8   | react  | 36929 | 8177  | 190   | 17.25 | 7/7      | 0
+heldout3/year_view     | react-compiler | react  | 23211 | 5890  | 146   | 46.67 | 7/7      | 0
+heldout3/year_view     | next           | react  | 17347 | 4646  | 60    | 8.53  | 7/7      | 0
+heldout3/year_view     | plain          | preact | 13968 | 3804  | 0     | 0     | -        | -
+heldout3/year_view     | forgetti-0.8   | preact | 37026 | 8192  | 190   | 17.75 | 7/7      | 0
+heldout3/year_view     | next           | preact | 17383 | 4652  | 60    | 8.13  | 7/7      | 0
+
+scenario                                            | plain@react | forgetti-0.8@react | react-compiler@react | next@react | plain@preact | forgetti-0.8@preact | next@preact
+heldout3/clock/same/same                            | r3 c0       | r0 c0              | r0 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/clock/same_value/same_value                | r3 c0       | r0 c0              | r0 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/clock/bigger/bigger                        | r3 c0       | r0 c0              | r0 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/clock/no_second_hand/no_second_hand        | r2 c0       | r0 c0              | r0 c0                | r2 c0      | r2 c0        | r0 c0               | r2 c0
+heldout3/clock/long_marks/long_marks                | r63 c0      | r0 c0              | r60 c0               | r63 c0     | r63 c0       | r0 c0               | r63 c0
+heldout3/clock/format_hour/format_hour              | r3 c0       | r0 c0              | r0 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/clock/millis/millis                        | r3 c0       | r0 c0              | r3 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/clock/tick/next_second                     | r3 c1       | r0 c1              | r3 c1                | r3 c1      | r3 c1        | r0 c1               | r3 c1
+heldout3/clock/tick/same_time                       | r3 c1       | r0 c1              | r3 c1                | r3 c1      | r3 c1        | r0 c1               | r3 c1
+heldout3/clock/tick/next_hour                       | r3 c1       | r0 c1              | r3 c1                | r3 c1      | r3 c1        | r0 c1               | r3 c1
+heldout3/clock/tick/string_value                    | r3 c1       | r0 c1              | r3 c1                | r3 c1      | r3 c1        | r0 c1               | r3 c1
+heldout3/clock/numbers/show_numbers                 | r15 c0      | r12 c0             | r12 c0               | r15 c0     | r15 c0       | r12 c0              | r15 c0
+heldout3/clock/numbers/rerender                     | r3 c0       | r0 c0              | r0 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/clock/numbers/hide_numbers                 | r3 c0       | r0 c0              | r0 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/product_page/same/same                     | r2 c0       | r0 c0              | r0 c0                | r0 c0      | r2 c0        | r0 c0               | r0 c0
+heldout3/product_page/same_product/same_product     | r2 c1       | r0 c1              | r0 c1                | r2 c1      | r2 c1        | r0 c1               | r2 c1
+heldout3/product_page/sold_out/sold_out             | r2 c1       | r0 c1              | r1 c1                | r2 c1      | r2 c1        | r0 c1               | r2 c1
+heldout3/product_page/no_description/no_description | r2 c1       | r0 c1              | r0 c1                | r2 c1      | r2 c1        | r0 c1               | r2 c1
+heldout3/product_page/options/pick_size_s           | r2 c1       | r0 c1              | r1 c1                | r1 c1      | r2 c1        | r0 c1               | r1 c1
+heldout3/product_page/options/pick_white            | r2 c1       | r0 c1              | r1 c1                | r1 c1      | r2 c1        | r0 c1               | r1 c1
+heldout3/product_page/options/same_search           | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/product_page/options/pick_large            | r2 c1       | r0 c1              | r1 c1                | r1 c1      | r2 c1        | r0 c1               | r1 c1
+heldout3/product_page/cart/add                      | r1 c0       | r0 c0              | r0 c0                | r0 c0      | r1 c0        | r0 c0               | r0 c0
+heldout3/product_page/cart/add_again                | r1 c0       | r0 c0              | r0 c0                | r0 c0      | r1 c0        | r0 c0               | r0 c0
+heldout3/product_page/cart/rerender                 | r2 c0       | r0 c0              | r0 c0                | r0 c0      | r2 c0        | r0 c0               | r0 c0
+heldout3/product_page/cart_other_variant/add        | r1 c0       | r0 c0              | r0 c0                | r0 c0      | r1 c0        | r0 c0               | r0 c0
+heldout3/product_page/cart_other_variant/pick_white | r2 c1       | r0 c1              | r1 c1                | r1 c1      | r2 c1        | r0 c1               | r1 c1
+heldout3/product_page/cart_other_variant/add_white  | r1 c0       | r0 c0              | r0 c0                | r0 c0      | r1 c0        | r0 c0               | r0 c0
+heldout3/progress/same/same                         | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/same_colors/same_colors           | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/wider/wider                       | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/gap/gap                           | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/square/square                     | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/gradient/gradient                 | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/steps/steps                       | r0 c0       | r0 c0 DIFF         | r0 c0                | r0 c0      | r0 c0        | r0 c0 DIFF          | r0 c0
+heldout3/progress/loading/loading                   | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/class_names/class_names           | r2 c0       | r0 c0 DIFF         | r2 c0                | r2 c0      | r2 c0        | r0 c0 DIFF          | r2 c0
+heldout3/progress/upload/grow                       | r2 c1       | r0 c1 DIFF         | r2 c1                | r2 c1      | r2 c1        | r0 c1 DIFF          | r2 c1
+heldout3/progress/upload/single                     | r1 c1       | r0 c1 DIFF         | r1 c1                | r1 c1      | r1 c1        | r0 c1 DIFF          | r1 c1
+heldout3/progress/upload/same_single                | r0 c0       | r0 c0 DIFF         | r0 c0                | r0 c0      | r0 c0        | r0 c0 DIFF          | r0 c0
+heldout3/progress/upload/done                       | r1 c1       | r0 c1 DIFF         | r1 c1                | r1 c1      | r1 c1        | r0 c1 DIFF          | r1 c1
+heldout3/progress/upload/rerender                   | r1 c0       | r0 c0 DIFF         | r1 c0                | r1 c0      | r1 c0        | r0 c0 DIFF          | r1 c0
+heldout3/rate/same/same                             | r5 c0       | r0 c0              | r0 c0                | r5 c0      | r5 c0        | r0 c0               | r5 c0
+heldout3/rate/same_props/same_props                 | r5 c0       | r0 c0              | r0 c0                | r5 c0      | r5 c0        | r0 c0               | r5 c0
+heldout3/rate/more_stars/more_stars                 | r10 c1      | r5 c1              | r10 c1               | r10 c1     | r10 c1       | r5 c1               | r10 c1
+heldout3/rate/half/half                             | r5 c0       | r0 c0              | r5 c0                | r5 c0      | r5 c0        | r0 c0               | r5 c0
+heldout3/rate/disabled/disabled                     | r5 c0       | r0 c0              | r5 c0                | r5 c0      | r5 c0        | r0 c0               | r5 c0
+heldout3/rate/rtl/rtl                               | r5 c0       | r0 c0              | r5 c0                | r5 c0      | r5 c0        | r0 c0               | r5 c0
+heldout3/rate/character_fn/character_fn             | r5 c0       | r0 c0              | r5 c0                | r5 c0      | r5 c0        | r0 c0               | r5 c0
+heldout3/rate/click/click_fifth                     | r5 c1       | r0 c1 DIFF         | r5 c1                | r5 c1      | r5 c1        | r0 c1 DIFF          | r5 c1
+heldout3/rate/click/click_fifth_clears              | r5 c1       | r0 c1 DIFF         | r5 c1                | r5 c1      | r5 c1        | r0 c1 DIFF          | r5 c1
+heldout3/rate/click/click_first                     | r5 c1       | r0 c1 DIFF         | r5 c1                | r5 c1      | r5 c1        | r0 c1 DIFF          | r5 c1
+heldout3/rate/keyboard/right                        | r5 c1       | r0 c1 DIFF         | r5 c1                | r5 c1      | r5 c1        | r0 c1 DIFF          | r5 c1
+heldout3/rate/keyboard/right_at_max                 | r5 c1       | r0 c1 DIFF         | r5 c1                | r5 c1      | r5 c1        | r0 c1 DIFF          | r5 c1
+heldout3/rate/keyboard/left                         | r5 c1       | r0 c1 DIFF         | r5 c1                | r5 c1      | r5 c1        | r0 c1 DIFF          | r5 c1
+heldout3/rate/set_value/same_value                  | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/rate/set_value/zero                        | r5 c1       | r0 c1 DIFF         | r5 c1                | r5 c1      | r5 c1        | r0 c1 DIFF          | r5 c1
+heldout3/rate/set_value/rerender                    | r5 c0       | r0 c0 DIFF         | r0 c0                | r5 c0      | r5 c0        | r0 c0 DIFF          | r5 c0
+heldout3/search_filter/same/same                    | r7 c0       | r0 c0              | r0 c0                | r0 c0      | r7 c0        | r0 c0               | r0 c0
+heldout3/search_filter/same_lists/same_lists        | r7 c1       | r0 c1              | r0 c1                | r0 c1      | r7 c1        | r0 c1               | r0 c1
+heldout3/search_filter/fewer_sorts/fewer_sorts      | r5 c1       | r0 c1              | r0 c1                | r0 c1      | r5 c1        | r0 c1               | r0 c1
+heldout3/search_filter/navigate/collection          | r7 c1       | r0 c1              | r7 c1                | r7 c1      | r7 c1        | r0 c1               | r7 c1
+heldout3/search_filter/navigate/sort                | r7 c1       | r0 c1              | r7 c1                | r7 c1      | r7 c1        | r0 c1               | r7 c1
+heldout3/search_filter/navigate/same_search         | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/search_filter/navigate/query               | r7 c1       | r0 c1              | r7 c1                | r7 c1      | r7 c1        | r0 c1               | r7 c1
+heldout3/search_filter/dropdown/open                | r4 c0       | r4 c0              | r4 c0                | r4 c0      | r4 c0        | r4 c0               | r4 c0
+heldout3/search_filter/dropdown/pick                | r7 c1       | r0 c1              | r7 c1                | r7 c1      | r7 c1        | r0 c1               | r7 c1
+heldout3/search_filter/dropdown/open_again          | r4 c0       | r4 c0              | r4 c0                | r4 c0      | r4 c0        | r4 c0               | r4 c0
+heldout3/search_filter/dropdown/close               | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/steps/same/same                            | r8 c0       | r0 c0              | r0 c0                | r0 c0      | r8 c0        | r0 c0               | r0 c0
+heldout3/steps/same_items/same_items                | r8 c1       | r0 c1              | r8 c1                | r8 c1      | r8 c1        | r0 c1               | r8 c1
+heldout3/steps/error/error                          | r8 c0       | r0 c0              | r8 c0                | r8 c0      | r8 c0        | r0 c0               | r8 c0
+heldout3/steps/vertical/vertical                    | r8 c0       | r0 c0              | r0 c0                | r0 c0      | r8 c0        | r0 c0               | r0 c0
+heldout3/steps/title_vertical/title_vertical        | r8 c0       | r0 c0              | r0 c0                | r0 c0      | r8 c0        | r0 c0               | r0 c0
+heldout3/steps/not_clickable/not_clickable          | r8 c0       | r0 c0 DIFF         | r8 c0                | r8 c0      | r8 c0        | r0 c0 DIFF          | r8 c0
+heldout3/steps/class_names/class_names              | r8 c0       | r0 c0              | r8 c0                | r8 c0      | r8 c0        | r0 c0               | r8 c0
+heldout3/steps/item_render/item_render              | r8 c0       | r0 c0              | r8 c0                | r8 c0      | r8 c0        | r0 c0               | r8 c0
+heldout3/steps/fewer/fewer                          | r4 c1       | r0 c1              | r4 c1                | r4 c1      | r4 c1        | r0 c1               | r4 c1
+heldout3/steps/rail_follow/same_context             | r8 c0       | r0 c0              | r8 c0                | r8 c0      | r8 c0        | r0 c0               | r8 c0
+heldout3/steps/rail_follow/follow_prev              | r8 c0       | r0 c0              | r8 c0                | r8 c0      | r8 c0        | r0 c0               | r8 c0
+heldout3/steps/click/click_payment                  | r8 c1       | r0 c1              | r8 c1                | r8 c1      | r8 c1        | r0 c1               | r8 c1
+heldout3/steps/click/click_payment_again            | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/steps/click/click_disabled                 | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/steps/click/click_cart                     | r8 c1       | r0 c1              | r8 c1                | r8 c1      | r8 c1        | r0 c1               | r8 c1
+heldout3/steps/set_current/same_current             | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/steps/set_current/last                     | r8 c1       | r0 c1              | r8 c1                | r8 c1      | r8 c1        | r0 c1               | r8 c1
+heldout3/switch/same/same                           | r3 c0       | r0 c0              | r0 c0                | r0 c0      | r3 c0        | r0 c0               | r0 c0
+heldout3/switch/same_settings/same_settings         | r3 c1       | r0 c1              | r0 c1                | r0 c1      | r3 c1        | r0 c1               | r0 c1
+heldout3/switch/locked/locked                       | r3 c0       | r0 c0              | r3 c0                | r3 c0      | r3 c0        | r0 c0               | r3 c0
+heldout3/switch/fewer/fewer                         | r2 c1       | r0 c1              | r0 c1                | r0 c1      | r2 c1        | r0 c1               | r0 c1
+heldout3/switch/toggle/click_bluetooth              | r3 c1       | r0 c1              | r1 c1                | r1 c1      | r3 c1        | r0 c1               | r1 c1
+heldout3/switch/toggle/click_wifi                   | r3 c1       | r0 c1              | r1 c1                | r1 c1      | r3 c1        | r0 c1               | r1 c1
+heldout3/switch/toggle/right_location               | r3 c1       | r0 c1              | r1 c1                | r1 c1      | r3 c1        | r0 c1               | r1 c1
+heldout3/switch/toggle/right_location_again         | r0 c0       | r0 c0              | r0 c0                | r0 c0      | r0 c0        | r0 c0               | r0 c0
+heldout3/switch/set_values/all_on                   | r3 c1       | r0 c1              | r2 c1                | r2 c1      | r3 c1        | r0 c1               | r2 c1
+heldout3/switch/set_values/rerender                 | r3 c0       | r0 c0              | r0 c0                | r0 c0      | r3 c0        | r0 c0               | r0 c0
+heldout3/year_view/same/same                        | r12 c0      | r0 c0 DIFF         | r0 c0                | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/same_start/same_start            | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/next_year/next_year              | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/locale/locale                    | r12 c1      | r0 c1 DIFF         | r12 c1               | r12 c1     | r12 c1       | r0 c1 DIFF          | r12 c1
+heldout3/year_view/min_max/min_max                  | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/class_fn/class_fn                | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/content/content                  | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/disabled_fn/disabled_fn          | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/format_month/format_month        | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/click/click_march                | r12 c1      | r0 c1 DIFF         | r12 c1               | r12 c1     | r12 c1       | r0 c1 DIFF          | r12 c1
+heldout3/year_view/click/click_march_again          | r12 c1      | r0 c0 DIFF         | r12 c1               | r12 c1     | r12 c1       | r0 c0 DIFF          | r12 c1
+heldout3/year_view/click/click_december             | r12 c1      | r0 c1 DIFF         | r12 c1               | r12 c1     | r12 c1       | r0 c1 DIFF          | r12 c1
+heldout3/year_view/range/hover_august               | r12 c0      | r0 c0 DIFF         | r12 c0               | r12 c0     | r12 c0       | r0 c0 DIFF          | r12 c0
+heldout3/year_view/range/click_august               | r12 c1      | r0 c1 DIFF         | r12 c1               | r12 c1     | r12 c1       | r0 c1 DIFF          | r12 c1
+heldout3/year_view/range/clear                      | r12 c1      | r0 c1 DIFF         | r12 c1               | r12 c1     | r12 c1       | r0 c1 DIFF          | r12 c1
+
+compiler       | target | steps | files
+forgetti-0.8   | react  | 49    | 4
+react-compiler | react  | 0     | 0
+next           | react  | 0     | 0
+forgetti-0.8   | preact | 49    | 4
+next           | preact | 0     | 0

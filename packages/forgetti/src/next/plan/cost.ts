@@ -193,7 +193,11 @@ function layoutNode(node: CacheNode): void {
 }
 
 /** The ids of the blocks of a node that cache a host-only tree nobody hands to a component. */
-function findUselessBlocks(ctx: Context, node: CacheNode): Set<number> {
+function findUselessBlocks(
+  ctx: Context,
+  node: CacheNode,
+  minInputs: number = MIN_INPUTS,
+): Set<number> {
   const holes: Range[] = [];
   for (const block of node.blocks) {
     for (const output of block.outputs) {
@@ -205,7 +209,7 @@ function findUselessBlocks(ctx: Context, node: CacheNode): Set<number> {
   }
   const useless = new Set<number>();
   for (const block of node.blocks) {
-    let isUseless = block.kind === 'value' && block.inputs.length >= MIN_INPUTS;
+    let isUseless = block.kind === 'value' && block.inputs.length >= minInputs;
     for (const output of block.outputs) {
       const target = isUseless ? findOutputNode(ctx, output.range) : undefined;
       const inner: Range[] = [];
@@ -262,6 +266,92 @@ function pruneNode(ctx: Context, node: CacheNode): void {
   }
 }
 
+// Rough emitted bytes: a compare and a store per input, a slot read per output.
+const INPUT_BYTES = 32;
+const OUTPUT_BYTES = 24;
+const NODE_BYTES = 48;
+const CHILD_BYTES = 24;
+
+/**
+ * A unit whose estimated cache code is above this share of its source size drops its
+ * host-only blocks, largest first. Chosen in `nodes/prune-bytes/log.md`.
+ */
+export const MAX_CACHE_RATIO = 4;
+
+function estimateBlock(block: SlotBlock): number {
+  return block.kind === 'keep'
+    ? INPUT_BYTES
+    : block.inputs.length * INPUT_BYTES + block.outputs.length * OUTPUT_BYTES;
+}
+
+function estimateNode(node: CacheNode): number {
+  let total = NODE_BYTES;
+  for (const block of node.blocks) {
+    total += estimateBlock(block);
+  }
+  for (const child of node.children) {
+    total += CHILD_BYTES + (child.kind === 'branch' ? estimateNode(child) : 0);
+  }
+  return total;
+}
+
+interface Candidate {
+  node: CacheNode;
+  block: SlotBlock;
+  bytes: number;
+}
+
+function collectCandidates(ctx: Context, node: CacheNode, found: Candidate[]): void {
+  for (const child of node.children) {
+    if (child.kind === 'branch') {
+      collectCandidates(ctx, child, found);
+    }
+  }
+  const useless = findUselessBlocks(ctx, node, 1);
+  for (const block of node.blocks) {
+    if (useless.has(block.id)) {
+      found.push({ node, block, bytes: estimateBlock(block) });
+    }
+  }
+}
+
+function isRead(node: CacheNode, block: SlotBlock): boolean {
+  for (const other of node.blocks) {
+    for (const input of other.inputs) {
+      if (input.kind === 'output' && input.block === block.id) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Drops host-only blocks, largest first, while the unit's cache code is over the ratio. A
+ * block with a component, a call or a component-bound element is never a candidate.
+ */
+function pruneBytes(ctx: Context, root: CacheNode): void {
+  const limit = (ctx.unitRange.end - ctx.unitRange.start) * MAX_CACHE_RATIO;
+  if (estimateNode(root) <= limit) {
+    return;
+  }
+  const found: Candidate[] = [];
+  collectCandidates(ctx, root, found);
+  found.sort((left, right) => right.bytes - left.bytes);
+  for (const item of found) {
+    if (estimateNode(root) <= limit) {
+      break;
+    }
+    // A kept block that reads this output keeps it.
+    if (!isRead(item.node, item.block)) {
+      item.node.blocks = item.node.blocks.filter((block) => block !== item.block);
+      layoutNode(item.node);
+    }
+  }
+  // Remove the branch caches the drops emptied.
+  pruneNode(ctx, root);
+}
+
 /**
  * A block that caches a tree of host elements saves no render and no call: React reconciles
  * host nodes for free, and every component inside has a block of its own. Such a block costs
@@ -283,5 +373,6 @@ export function runPrune(
   }
   const next = structuredClone(plan);
   pruneNode(ctx, next.root);
+  pruneBytes(ctx, next.root);
   return next;
 }

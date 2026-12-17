@@ -127,6 +127,7 @@ export async function runSteps(
   module: Record<string, unknown>,
   name: string,
   steps: Props[],
+  beforeStep?: (index: number) => void,
 ): Promise<StepResult[]> {
   const counter = await loadCounter();
   const component = getComponent(module, name);
@@ -137,8 +138,9 @@ export async function runSteps(
   // React reports a caught render error on the console. The HTML holds the message.
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   try {
-    for (const props of steps) {
+    for (const [index, props] of steps.entries()) {
       counter.reset();
+      beforeStep?.(index);
       // Each step renders after the one before.
       // oxlint-disable-next-line no-await-in-loop
       await act(async () => {

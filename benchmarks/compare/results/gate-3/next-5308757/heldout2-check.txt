@@ -1,0 +1,11 @@
+file heldout2/accordion: react next@5308757 4 (0 differences), next 4 (0 differences), plain 4; gzip next@5308757 2534, next 2663; compiled next@5308757 9/10, next 9/10; preact next@5308757 4 (0 differences), next 4 (0 differences), plain 4
+file heldout2/discussions_table: react next@5308757 64 (0 differences), next 8 (0 differences), plain 64; gzip next@5308757 2564, next 3225; compiled next@5308757 18/18, next 18/18; preact next@5308757 64 (0 differences), next 8 (0 differences), plain 64
+file heldout2/form_check: react next@5308757 41 (0 differences), next 14 (0 differences), plain 41; gzip next@5308757 2205, next 2804; compiled next@5308757 6/6, next 6/6; preact next@5308757 41 (0 differences), next 14 (0 differences), plain 41
+file heldout2/list_group: react next@5308757 5 (0 differences), next 5 (0 differences), plain 5; gzip next@5308757 2638, next 2638; compiled next@5308757 8/9, next 8/9; preact next@5308757 5 (0 differences), next 5 (0 differences), plain 5
+file heldout2/pagination: react next@5308757 13 (0 differences), next 13 (0 differences), plain 13; gzip next@5308757 2427, next 2596; compiled next@5308757 8/8, next 8/8; preact next@5308757 13 (0 differences), next 13 (0 differences), plain 13
+file heldout2/pricing_plans: react next@5308757 31 (0 differences), next 31 (0 differences), plain 48; gzip next@5308757 3044, next 3084; compiled next@5308757 3/3, next 3/3; preact next@5308757 28 (0 differences), next 28 (0 differences), plain 39
+file heldout2/toast_stack: react next@5308757 27 (0 differences), next 8 (0 differences), plain 27; gzip next@5308757 2231, next 2425; compiled next@5308757 9/10, next 9/10; preact next@5308757 27 (0 differences), next 8 (0 differences), plain 27
+file heldout2/toaster_store: react next@5308757 74 (0 differences), next 49 (0 differences), plain 74; gzip next@5308757 3016, next 3064; compiled next@5308757 6/6, next 6/6; preact next@5308757 74 (0 differences), next 49 (0 differences), plain 74
+total react: next@5308757 259, next 132, plain 276
+total preact: next@5308757 256, next 129, plain 267
+total gzip react: next@5308757 20659, next 22499

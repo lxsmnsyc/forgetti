@@ -1,12 +1,13 @@
 ---
 id: family-2
 title: Planner family 2, fresh default parameters (rule D)
-status: todo
+status: done
 priority: must
 type: feature
 milestone: planner
 size: S
 added: 2026-11-23
+spent: 747311
 verify: pnpm --filter forgetti test && pnpm --filter compare mutate
 owns:
   - packages/forgetti/src/next/**

@@ -18,6 +18,7 @@ import {
   isInside,
   isPlainInput,
   isPureSyntax,
+  isResultChanged,
   pushChildren,
 } from './baseline';
 import type { Candidate } from './groups';
@@ -274,6 +275,11 @@ class LoopPlanner {
     // Emit moves the call before its statement, so the receiver must read plain inputs only.
     const receiver = getChild(callee, 'object');
     if (!receiver || !this.isHoistable(receiver, call.start)) {
+      return undefined;
+    }
+
+    // The keep block may hand back the previous array, so later code must not change it.
+    if (isResultChanged(this.ctx, call)) {
       return undefined;
     }
     return { kind: 'map', node: call, body };

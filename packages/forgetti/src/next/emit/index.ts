@@ -464,6 +464,46 @@ function getBlockTarget(state: State, block: SlotBlock): AstNode {
   return target;
 }
 
+/**
+ * The parameter name a block fills in, when its one output is the default value of a name in
+ * a function's parameter list (`x = {}`, `{ x = [] }`). Such a block runs at the top of the
+ * body, and only when the argument is undefined.
+ */
+function findDefaultName(state: State, block: SlotBlock): string | undefined {
+  if (block.kind !== 'value' || block.outputs.length !== 1) {
+    return undefined;
+  }
+  const output = findExact(state.index, block.outputs[0].range);
+  const pattern = state.index.parents.get(output);
+  const left = pattern && getChild(pattern, 'left');
+  if (pattern?.type !== 'AssignmentPattern' || getChild(pattern, 'right') !== output) {
+    return undefined;
+  }
+  if (left?.type !== 'Identifier' || typeof left.name !== 'string') {
+    return undefined;
+  }
+  // The pattern must sit in the parameter list of the function around it, not in its body.
+  for (let child: AstNode = pattern; ;) {
+    const parent = state.index.parents.get(child);
+    if (!parent) {
+      return undefined;
+    }
+    if (isFunction(parent)) {
+      return getChildren(parent, 'params').includes(child) ? left.name : undefined;
+    }
+    child = parent;
+  }
+}
+
+/** Code that fills a parameter default from its block. The list keeps `void 0` in its place. */
+function createDefaultCode(state: State, cache: string, block: SlotBlock, name: string): string {
+  const { range } = block.outputs[0];
+  const text = takeText(state, range);
+  state.ms.overwrite(range.start, range.end, 'void 0');
+  const [slot] = getOutputSlots(cache, block);
+  return `if (${name} === void 0) { ${createBlockCode(state, cache, block, [text])} ${name} = ${slot}; }`;
+}
+
 function getSpan(block: SlotBlock): number {
   let start = Infinity;
   let end = -Infinity;
@@ -481,8 +521,20 @@ function emitNode(
   header: string,
   cache: string,
 ): void {
+  // Parameter defaults are filled right after the header, before any block reads them.
+  const placed: SlotBlock[] = [];
+  const fills: string[] = [header];
+  for (const block of node.blocks) {
+    const name = node.kind === 'root' ? findDefaultName(state, block) : undefined;
+    if (name === undefined) {
+      placed.push(block);
+    } else {
+      fills.push(createDefaultCode(state, cache, block, name));
+    }
+  }
+
   // The header goes first, so code that later lands at the same index comes after it.
-  insertHeader(state, region, header);
+  insertHeader(state, region, fills.join(' '));
 
   // Children first, so their text is final before a block of this node moves it.
   for (const child of node.children) {
@@ -495,7 +547,7 @@ function emitNode(
   }
 
   // Blocks go innermost first: a block that holds another output moves it with its slot read.
-  const blocks = [...node.blocks].sort((left, right) => getSpan(left) - getSpan(right));
+  const blocks = placed.sort((left, right) => getSpan(left) - getSpan(right));
   for (const block of blocks) {
     const anchor = findAnchor(state, getBlockTarget(state, block));
     const reads = getOutputSlots(cache, block);
@@ -599,7 +651,10 @@ function preparePlan(state: State, plan: CachePlan): void {
       }
     }
     for (const block of node.blocks) {
-      findAnchor(state, getBlockTarget(state, block));
+      // A parameter default is filled in by the header, outside any statement.
+      if (node.kind !== 'root' || findDefaultName(state, block) === undefined) {
+        findAnchor(state, getBlockTarget(state, block));
+      }
     }
   }
 

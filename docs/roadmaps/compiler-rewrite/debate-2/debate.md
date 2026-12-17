@@ -120,6 +120,9 @@ In ship order, one worktree at a time:
 ## Overruled
 
 - P18, the 15% entry rule (user, 2026-11-23, after `census`): rules A, B and C (wrapper identity, nested fresh literal blocks, `new Date(arg)`) count as one family, since none saves work alone and together they save 22.9%. Rule D (fresh default parameters) may enter on its share of the work over React Compiler (25 of 87, 28.7%), though it is 5.6% of lost work.
+- Soundness contract (user, 2026-11-24, `family-1` review F3): a component created inline during render may stay mounted while its inputs are unchanged, instead of remounting each render as uncompiled code does. React Compiler 1.0 behaves the same on the `discussions_table` `Cell` shape.
+- Soundness contract (user, 2026-11-23, `mutation-check`): a child or call that changes a value reached through props is out of contract (Rules of React) and reported as allowed.
+- Soundness contract (user, 2026-11-24, `family-2`): a caller changing a value returned from a hook is out of contract (Rules of React: hook return values are immutable), reported as allowed like props mutation. React Compiler 1.0 fails the same mutant.
 
 ## Cost of this debate
 

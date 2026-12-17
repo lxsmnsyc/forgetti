@@ -169,6 +169,7 @@ export function generateMutants(
         source,
         exempt: reason,
         propsMutation: spec.propsMutation === true,
+        hookMutation: spec.hookMutation === true,
       });
     }
   }

@@ -1,12 +1,13 @@
 ---
 id: family-1
 title: Planner family 1, component identity (rules A, B, C)
-status: todo
+status: done
 priority: must
 type: feature
 milestone: planner
 size: M
 added: 2026-11-23
+spent: 602269
 verify: pnpm --filter forgetti test && pnpm --filter compare mutate
 owns:
   - packages/forgetti/src/next/**
@@ -51,3 +52,4 @@ Fix the refusal family the census ranks first, as one general rule, not per-file
 - Predicted share: 102 React units and 102 Preact units on the development sets (`discussions_table` 56, `form_check` 27, `toast_stack` 19). Stop rule: below 51 closed on React, record and stop.
 - The 15% entry criterion above is met by the user's ruling.
 - `results/census/variants/` holds the source stand-ins the census measured; a real rule that caches less saves less.
+- After `fix-mutant-soundness`: the identity rule is `isChangingBinding` in `plan/baseline.ts` (a member write, `Object.assign` or `defineProperty` inside a function body makes a binding unstable; a top-level write, conditional or not, keeps it stable, judged sound by its review). `isComponentWrapper` still refuses any member access on a `memo`/`forwardRef` binding: that is the spot rule A relaxes. The mutation check passes at the batch head and must stay at 0 failing.
