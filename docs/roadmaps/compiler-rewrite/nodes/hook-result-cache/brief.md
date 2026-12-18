@@ -1,7 +1,7 @@
 ---
 id: hook-result-cache
 title: Cache work derived from hook results
-status: active
+status: dropped
 priority: should
 type: feature
 milestone: tree-cache
@@ -27,3 +27,7 @@ On `base/hook` (6), `tuning/hook_nested` (11) and `tuning/hook_object` (5) the n
 
 - [ ] At least two of the three files below React Compiler on React, 0 differences.
 - [ ] No other file gains work. Fast check passes.
+
+## Closed
+
+Dropped on 2026-12-18. Only `base/hook` can go below React Compiler soundly (6 to 2); the other two files need bare constant calls in hooks skipped, which changes what an uncompiled render does. The partial change stays on the local branch `feat/hook-result-cache-partial` (3d234bc), unreviewed. See `outcome.md`.

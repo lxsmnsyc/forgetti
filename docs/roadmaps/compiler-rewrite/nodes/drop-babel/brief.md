@@ -35,7 +35,7 @@ For the Preact example, drop `@preact/preset-vite` and configure Vite for Preact
 
 ## Acceptance
 
-- [ ] `grep -rn "@babel" packages examples --include=package.json` finds nothing, and `pnpm-lock.yaml` has no `@babel/core` entry left from this repo's own dependencies.
+- [x] `grep -rn "@babel" packages examples --include=package.json` finds nothing. `benchmarks/compare` keeps Babel to run React Compiler 1.0 as the yardstick (maintainer, 2026-12-18).
 - [x] `scope.test.ts` keeps every case it has now and passes against the new oracle.
 - [x] The Preact example builds and renders with `vite-plugin-forgetti`.
 - [x] Full check passes.
