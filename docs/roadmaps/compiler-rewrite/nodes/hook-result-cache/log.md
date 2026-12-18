@@ -1,7 +1,0 @@
-# Log: hook-result-cache
-
-- Base measured on `03437a8` with `pnpm --filter compare gate --set base --set tuning`. React work: `base/hook` 6, `tuning/hook_nested` 11, `tuning/hook_object` 5. React Compiler has the same 6, 11 and 5. Plain has 6, 15 and 5. Soundness 0 differences on React and Preact. Not already fulfilled.
-- `base/hook`: `useThing` has `const x = costly('x', a)` and returns `{ x, y }`. `findCandidate` dropped both calls because `isResultReadOnly` rejects a result stored in an object literal. Each render ran both calls.
-- `tuning/hook_object` and `tuning/hook_nested`: the work is `bump('total')`, `bump('label')` and `bump('double')`, bare call statements with constant arguments inside hooks. Hooks run on every render, so only skipping those statements lowers the count. forgetti 0.8 did that (`1 in _cache ? ... : bump('total')`). The new planner keeps bare call statements (see `alias_closure`, `bump('build')`), because a call with no inputs may have a visible effect. Caching them would change what an uncompiled render does. Not done.
-- Built `plan/hook-result.ts` (`isHookResultKept`), wired in `groups.ts` for units of kind `hook`. A call result stays cached when its only non-read uses are members of an object or array literal that the hook itself returns.
-- After the change: `base/hook` 6 to 2 on React and Preact, other files unchanged, total React work 187 to 183. `hook_nested` 11 and `hook_object` 5 unchanged.
